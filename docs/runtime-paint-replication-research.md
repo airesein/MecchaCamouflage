@@ -3,9 +3,12 @@
 ## Production contract
 
 Production paint has one route: the bridge invokes the game's reflected
-`PaintAtUVWithBrush` once for each planned stroke. The game owns its recorded
+`PaintAtUVWithBrush` once for each planned dab. The game owns its recorded
 stroke queue, rendering, and replication. The bridge must not construct or
-send a custom multiplayer paint payload.
+send a custom multiplayer paint payload. Recorded-stroke Reuse Paint replays
+the exact recorded dabs and adds intermediate dabs at the recorded brush
+spacing/radius so a drag remains continuous instead of a row of dots; recorded
+endpoints and per-stroke brush/channel/material/apply-mode values stay exact.
 
 Preview and Unpreview may use texture export/import to preserve a local material
 snapshot. Normal Paint must never use texture import as a fallback.

@@ -2,6 +2,7 @@
 #include "../include/runtime_contract.hpp"
 #include "../include/direct_bridge_abi.hpp"
 #include "../include/packed_paint_batch.hpp"
+#include "../include/paint_stroke_interpolation.hpp"
 #include "../include/paint_stroke_recording.hpp"
 #include "../include/paint_texture_replay.hpp"
 
@@ -3554,5 +3555,182 @@ int main()
     {
         return 26;
     }
+
+    {
+        // Two recorded dabs of one drag must become a continuous stream.  The
+        // recorded endpoints stay exact and every added dab follows the brush
+        // spacing/radius rather than clustering at one end.
+        std::vector<sdk::FPaintStroke> strokes(2);
+        for (auto& stroke : strokes)
+        {
+            stroke.BrushSettings.Radius = 0.1f;
+            stroke.BrushSettings.Spacing = 0.25f;
+            stroke.TargetChannel = sdk::EPaintChannel::Albedo;
+            stroke.ChannelData.AlbedoColor.R = 0.2f;
+            stroke.ChannelData.AlbedoColor.G = 0.4f;
+            stroke.ChannelData.AlbedoColor.B = 0.6f;
+            stroke.ChannelData.AlbedoColor.A = 1.0f;
+            stroke.ChannelData.Roughness = 0.5f;
+        }
+        strokes[0].Uv = {0.1, 0.5};
+        strokes[1].Uv = {0.3, 0.5};
+        paint_stroke_interpolation::Options options{};
+        options.texture_size = 1024;
+        const auto plan = paint_stroke_interpolation::build(strokes, options);
+        if (plan.diagnostics.recorded_strokes != 2 ||
+            plan.diagnostics.interpolated_dabs == 0 ||
+            plan.diagnostics.emitted_dabs != plan.strokes.size() ||
+            plan.strokes.size() != 9 ||
+            plan.strokes.front().Uv.X != strokes[0].Uv.X ||
+            plan.strokes.front().Uv.Y != strokes[0].Uv.Y ||
+            plan.strokes.back().Uv.X != strokes[1].Uv.X ||
+            plan.strokes.back().Uv.Y != strokes[1].Uv.Y)
+        {
+            return 143;
+        }
+        const double step = 0.1 * 0.25;
+        for (std::size_t index = 1; index < plan.strokes.size(); ++index)
+        {
+            const double du =
+                plan.strokes[index].Uv.X - plan.strokes[index - 1].Uv.X;
+            const double dv =
+                plan.strokes[index].Uv.Y - plan.strokes[index - 1].Uv.Y;
+            if (std::sqrt(du * du + dv * dv) > step + 0.000001)
+            {
+                return 144;
+            }
+        }
+        for (const auto& stroke : plan.strokes)
+        {
+            if (std::abs(stroke.BrushSettings.Radius - 0.1f) > 0.000001f ||
+                stroke.TargetChannel != sdk::EPaintChannel::Albedo ||
+                std::abs(stroke.ChannelData.AlbedoColor.R - 0.2f) > 0.000001f)
+            {
+                return 145;
+            }
+        }
+    }
+
+    {
+        // Dense recordings already cover the path; do not over-add.  Exact
+        // duplicate dabs from the queue/converter are dropped once.
+        std::vector<sdk::FPaintStroke> dense(3);
+        for (auto& stroke : dense)
+        {
+            stroke.BrushSettings.Radius = 0.1f;
+            stroke.BrushSettings.Spacing = 0.25f;
+            stroke.ChannelData.AlbedoColor = {0.3f, 0.3f, 0.3f, 1.0f};
+        }
+        dense[0].Uv = {0.10, 0.5};
+        dense[1].Uv = {0.105, 0.5};
+        dense[2].Uv = {0.11, 0.5};
+        const auto dense_plan =
+            paint_stroke_interpolation::build(dense, paint_stroke_interpolation::Options{});
+        if (dense_plan.strokes.size() != dense.size() ||
+            dense_plan.diagnostics.interpolated_dabs != 0)
+        {
+            return 146;
+        }
+        std::vector<sdk::FPaintStroke> duplicate(2);
+        for (auto& stroke : duplicate)
+        {
+            stroke.BrushSettings.Radius = 0.1f;
+            stroke.BrushSettings.Spacing = 0.25f;
+            stroke.Uv = {0.25, 0.25};
+        }
+        const auto duplicate_plan =
+            paint_stroke_interpolation::build(duplicate, paint_stroke_interpolation::Options{});
+        if (duplicate_plan.strokes.size() != 1 ||
+            duplicate_plan.diagnostics.deduplicated_dabs != 1)
+        {
+            return 147;
+        }
+    }
+
+    {
+        // A colour/channel/material change starts a new drag even at the same
+        // recorded position.  Radius changes stay inside the drag, preserving
+        // each recorded endpoint's own brush size.
+        std::vector<sdk::FPaintStroke> strokes(3);
+        for (auto& stroke : strokes)
+        {
+            stroke.BrushSettings.Radius = 0.05f;
+            stroke.BrushSettings.Spacing = 0.25f;
+            stroke.TargetChannel = sdk::EPaintChannel::Albedo;
+            stroke.ChannelData.AlbedoColor = {0.1f, 0.2f, 0.3f, 1.0f};
+        }
+        strokes[0].Uv = {0.1, 0.5};
+        strokes[1].Uv = {0.2, 0.5};
+        strokes[2].Uv = {0.3, 0.5};
+        strokes[1].BrushSettings.Radius = 0.2f;
+        auto radius_plan =
+            paint_stroke_interpolation::build(strokes, paint_stroke_interpolation::Options{});
+        if (radius_plan.diagnostics.drag_count != 1 ||
+            radius_plan.diagnostics.drag_segments != 2 ||
+            std::abs(radius_plan.diagnostics.radius_min - 0.05f) > 0.000001f ||
+            std::abs(radius_plan.diagnostics.radius_max - 0.2f) > 0.000001f)
+        {
+            return 148;
+        }
+        bool found_endpoint_radius = false;
+        for (const auto& stroke : radius_plan.strokes)
+        {
+            if (stroke.Uv.X == strokes[1].Uv.X &&
+                stroke.Uv.Y == strokes[1].Uv.Y &&
+                std::abs(stroke.BrushSettings.Radius - 0.2f) < 0.000001f)
+            {
+                found_endpoint_radius = true;
+                break;
+            }
+        }
+        if (!found_endpoint_radius)
+        {
+            return 148;
+        }
+        strokes[2].ChannelData.AlbedoColor.R = 0.9f;
+        const auto material_plan =
+            paint_stroke_interpolation::build(strokes, paint_stroke_interpolation::Options{});
+        if (material_plan.diagnostics.drag_breaks != 1 ||
+            material_plan.diagnostics.drag_count != 2 ||
+            material_plan.strokes.size() < 3 ||
+            material_plan.strokes[material_plan.strokes.size() - 2].Uv.X !=
+                strokes[1].Uv.X ||
+            material_plan.strokes.back().Uv.X != strokes[2].Uv.X)
+        {
+            return 149;
+        }
+    }
+
+    {
+        // Caps bound a very long segment without changing recorded endpoints.
+        std::vector<sdk::FPaintStroke> strokes(2);
+        for (auto& stroke : strokes)
+        {
+            stroke.BrushSettings.Radius = 0.1f;
+            stroke.BrushSettings.Spacing = 0.25f;
+        }
+        strokes[0].Uv = {0.1, 0.5};
+        strokes[1].Uv = {0.4, 0.5};
+        paint_stroke_interpolation::Options capped_options{};
+        capped_options.max_dabs_per_segment = 3;
+        const auto capped =
+            paint_stroke_interpolation::build(strokes, capped_options);
+        if (capped.strokes.size() != 5 ||
+            capped.diagnostics.capped_segments != 1 ||
+            capped.strokes.back().Uv.X != strokes[1].Uv.X)
+        {
+            return 150;
+        }
+        paint_stroke_interpolation::Options total_options{};
+        total_options.max_emitted_dabs = 4;
+        const auto truncated =
+            paint_stroke_interpolation::build(strokes, total_options);
+        if (truncated.diagnostics.truncated_interpolated_dabs == 0 ||
+            truncated.strokes.back().Uv.X != strokes[1].Uv.X)
+        {
+            return 151;
+        }
+    }
+
     return 0;
 }

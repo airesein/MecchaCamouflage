@@ -47,6 +47,7 @@
 #include "../include/sdk.hpp"
 #include "../include/direct_bridge_abi.hpp"
 #include "../include/packed_paint_batch.hpp"
+#include "../include/paint_stroke_interpolation.hpp"
 #include "../include/paint_stroke_recording.hpp"
 #include "../include/paint_texture_replay.hpp"
 #include "../include/runtime_contract.hpp"
@@ -28354,6 +28355,58 @@ namespace
         return metadata;
     }
 
+    auto recorded_strokes_interpolation_diagnostics(
+        const paint_stroke_interpolation::Plan& plan,
+        int recorded_total,
+        int texture_size) -> std::string
+    {
+        const auto& diagnostics = plan.diagnostics;
+        std::string metadata{};
+        metadata += ",\"replay_interpolation_enabled\":true";
+        metadata += ",\"replay_interpolation_recorded_strokes\":" +
+                    std::to_string(recorded_total);
+        metadata += ",\"replay_emitted_dabs\":" +
+                    std::to_string(diagnostics.emitted_dabs);
+        metadata += ",\"replay_interpolated_dabs\":" +
+                    std::to_string(diagnostics.interpolated_dabs);
+        metadata += ",\"replay_deduplicated_dabs\":" +
+                    std::to_string(diagnostics.deduplicated_dabs);
+        metadata += ",\"replay_drag_segments\":" +
+                    std::to_string(diagnostics.drag_segments);
+        metadata += ",\"replay_drag_breaks\":" +
+                    std::to_string(diagnostics.drag_breaks);
+        metadata += ",\"replay_drag_count\":" +
+                    std::to_string(diagnostics.drag_count);
+        metadata += ",\"replay_interpolation_capped_segments\":" +
+                    std::to_string(diagnostics.capped_segments);
+        metadata += ",\"replay_interpolation_truncated_dabs\":" +
+                    std::to_string(diagnostics.truncated_interpolated_dabs);
+        metadata += ",\"replay_interpolation_texture_size\":" +
+                    std::to_string(texture_size);
+        metadata += ",\"replay_interpolation_break_threshold_uv\":" +
+                    std::to_string(diagnostics.break_threshold_uv);
+        metadata += ",\"replay_interpolation_max_segment_uv\":" +
+                    std::to_string(diagnostics.max_observed_segment_uv);
+        metadata += ",\"replay_interpolation_step_min_uv\":" +
+                    std::to_string(diagnostics.step_min_uv);
+        metadata += ",\"replay_interpolation_step_max_uv\":" +
+                    std::to_string(diagnostics.step_max_uv);
+        metadata += ",\"replay_interpolation_radius_min\":" +
+                    std::to_string(diagnostics.radius_min);
+        metadata += ",\"replay_interpolation_radius_max\":" +
+                    std::to_string(diagnostics.radius_max);
+        // The receiver-side compact apply at RVA 0x6580470 is not called: the
+        // .usmap carries reflected type/name data but no native calling
+        // convention, no game image is available to disassemble its argument
+        // setup, and the archive stores expanded PaintStrokes rather than the
+        // original compact byte stream.  Keep the verified PaintAtUVWithBrush
+        // route with interpolated UVs instead of risking a guessed ABI.
+        metadata += ",\"replay_compact_apply_used\":false";
+        metadata +=
+            ",\"replay_compact_apply_reason\":\"compact_apply_abi_unverified_and_archive_stores_expanded_strokes\"";
+        return metadata;
+    }
+
     auto replay_recorded_strokes_on_game_thread(
         const std::string& request,
         const std::shared_ptr<QueuedPaintJob>& queued_job) -> std::string
@@ -28519,6 +28572,16 @@ namespace
                 metadata + ",\"replay_blocked\":true");
         }
 
+        // Turn the exact per-dab recording into continuous drags.  Recorded
+        // points stay byte-for-byte identical; only intermediate dabs needed to
+        // connect points of one drag are added.
+        paint_stroke_interpolation::Options interpolation_options{};
+        interpolation_options.texture_size = requested_texture_size;
+        auto interpolation = paint_stroke_interpolation::build(
+            uv_resolution.strokes, interpolation_options);
+        metadata += recorded_strokes_interpolation_diagnostics(
+            interpolation, parsed_stroke_count, requested_texture_size);
+
         auto async_job = std::make_shared<MeshFirstServerBatchAsyncJob>();
         async_job->queued = queued_job;
         async_job->controller = ctx.controller;
@@ -28610,7 +28673,7 @@ namespace
             async_job->replication_pacing.cadence_ms;
         async_job->local_dispatch_peak_delay_ms =
             async_job->replication_pacing.cadence_ms;
-        async_job->strokes = std::move(uv_resolution.strokes);
+        async_job->strokes = std::move(interpolation.strokes);
         async_job->initial_stroke_count =
             static_cast<int>(async_job->strokes.size());
         async_job->metadata =

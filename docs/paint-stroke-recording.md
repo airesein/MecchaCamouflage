@@ -116,6 +116,50 @@ anchors or skipped. The host writes them to the runtime log as
 replays with blanks even though Preview is complete. Per-stroke brush/radius,
 channel, apply mode, colour data, and order are always kept.
 
+### Replay as continuous drags
+
+A recording stores the exact value parameters of every dab the game produced.
+Submitting them one-for-one is exact but looks like isolated dots when the game
+samples the mouse less often than the brush spacing. Reuse Paint therefore
+rebuilds each drag before dispatching:
+
+1. It walks the recorded strokes in archive order. A consecutive pair stays in
+   the same drag when the target channel, apply mode, brush tip, blend/falloff,
+   albedo, metallic, roughness, height, and emissive values match, and the UV
+   gap is within an adaptive threshold (derived from the recording's typical
+   step and brush radius, clamped to 0.01-0.35 UV). A colour/channel/material
+   change always starts a new drag. Radius/hardness/opacity/spacing/rotation may
+   change inside one drag, for example while pressure or brush size ramps.
+2. For each same-drag pair it inserts intermediate dabs at the recorded
+   `BrushSettings.Spacing * Radius` (with a one-texel floor), skipping a
+   segment that is already shorter than one step. The recorded endpoints are
+   always emitted unchanged. Intermediate dabs copy the source recorded stroke
+   exactly and only interpolate `Uv`; channel, colour/material, apply mode,
+   brush radius and all other brush fields are not resampled.
+3. Near-identical duplicate dabs (within a quarter texel, with an identical
+   brush) are emitted once. Per-segment and global caps prevent a pathological
+   archive from producing an unbounded dab stream; the recorded endpoints are
+   still kept.
+
+The archive keeps `BrushSettings.Spacing` per stroke, so the interpolation
+follows the game's own brush density. It does not introduce sRGB conversion,
+texture resampling, palette quantization, or lossy compression.
+
+Replay diagnostics now report both the recording and the emitted stream:
+`replay_recorded_strokes`, `replay_emitted_dabs`, `replay_interpolated_dabs`,
+`replay_deduplicated_dabs`, `replay_drag_segments`, `replay_drag_breaks`,
+`replay_drag_count`, `replay_interpolation_capped_segments`,
+`replay_interpolation_truncated_dabs`, the adaptive break threshold, the
+observed max segment, the step range, and the emitted radius range. The host
+logs `Reuse Paint interpolation: recorded=... emitted=... interpolated=...
+deduped=... drags=... segments=... breaks=... cappedSegments=... truncated=...
+radius=...` next to the coverage line.
+
+`strokes.json` v1 does not carry a separate pen-down/pen-up or per-stroke
+stream/group marker. Grouping therefore uses archive order plus material and
+continuity. The packed batch mode/group count is reported in recording status,
+but the decoded archive is a flat ordered `PaintStroke` list.
+
 ## Recording must be on while painting
 
 A stroke is captured only while recording is active. Strokes painted before
@@ -134,8 +178,8 @@ stroke list. The typical flow is:
 5. Press **Export Paint**. The resulting `.mcpaint` archive contains the
    recorded strokes together with the exported albedo/PBR texture.
 6. Later, select that archive and press **Reuse Paint → Start**. The host sends
-   the recorded strokes to the game, which applies them through
-   `PaintAtUVWithBrush`.
+   the recorded strokes to the game, which replays them through
+   `PaintAtUVWithBrush` as continuous drags (see below).
 7. The status line under the path shows the recorded-stroke count for the
    selected archive, so an archive can be checked before applying anything.
 
@@ -263,11 +307,19 @@ reports `stroke_count`, `stroke_source`, and `strokes_written` in its metadata.
   triangle/barycentric anchor to match the live body's mesh profile; a body
   switch, a different mesh layout, or a missing profile reports
   `replay_strokes_skipped_invalid_geometry` and leaves those strokes unpainted
-  instead of covering the mesh with one-corner dabs. Compact apply at the known
-  RVA is not called by Reuse Paint: its exact argument layout has not been
-  verified, and calling an unverified native apply could crash the game, so the
-  replay keeps the verified `PaintAtUVWithBrush` transport with reconstructed
-  UVs.
+  instead of covering the mesh with one-corner dabs.
+- Compact apply at RVA `0x6580470` is not called by Reuse Paint. The mapping
+  file (`.usmap`) contains reflected type/name data but no native calling
+  convention, the repository has no game image to disassemble at that RVA, and
+  the archive stores expanded `PaintStroke` values rather than the original
+  compact byte stream. Its argument layout (`component` + decoded compact
+  array/count + target state) therefore cannot be verified safely; a guessed
+  call could crash the game. Replay keeps the verified
+  `PaintAtUVWithBrush` transport with interpolated/reconstructed UVs.
+- The continuous-drag planner infers drag boundaries from order, material, and
+  UV continuity because the v1 archive has no explicit pen-down/pen-up marker.
+  Two nearby strokes with identical material can be joined if they are closer
+  than the adaptive threshold.
 - Recording is bound to the local body/controller resolved when Record was
   pressed. Respawning or switching to a different body can require starting a
   new recording.

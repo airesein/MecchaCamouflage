@@ -5963,6 +5963,13 @@ static void ReusePaintUsesRecordedStrokes()
     Assert(native.Contains("replay_recorded_strokes_on_game_thread", StringComparison.Ordinal) &&
            native.Contains("paint_stroke_recording::parse", StringComparison.Ordinal),
         "native must parse recorded strokes and feed the existing PaintAtUVWithBrush job");
+    Assert(native.Contains("paint_stroke_interpolation::build", StringComparison.Ordinal) &&
+           native.Contains("replay_interpolated_dabs", StringComparison.Ordinal) &&
+           native.Contains("replay_emitted_dabs", StringComparison.Ordinal) &&
+           native.Contains("replay_deduplicated_dabs", StringComparison.Ordinal) &&
+           native.Contains("replay_drag_segments", StringComparison.Ordinal) &&
+           native.Contains("replay_compact_apply_used", StringComparison.Ordinal),
+        "native replay must interpolate recorded points into continuous drags, preserve per-stroke brush data, dedupe dense dabs, and report the compact-apply decision");
     Assert(header.Contains("meccha_paint_strokes_v1", StringComparison.Ordinal) &&
            header.Contains("albedo_r", StringComparison.Ordinal) &&
            header.Contains("brush_texture_path", StringComparison.Ordinal),
@@ -5994,6 +6001,10 @@ static void ReusePaintUsesRecordedStrokes()
            host.Contains("Reuse Paint coverage", StringComparison.Ordinal) &&
            host.Contains("uvFromAnchor", StringComparison.Ordinal),
         "the host must log the recorded-stroke coverage diagnostics for the user");
+    Assert(host.Contains("Reuse Paint interpolation", StringComparison.Ordinal) &&
+           host.Contains("replay_emitted_dabs", StringComparison.Ordinal) &&
+           host.Contains("replay_interpolated_dabs", StringComparison.Ordinal),
+        "the host must log recorded-versus-emitted/interpolated dab diagnostics for the user");
 }
 
 static void PaintStrokeArchiveKeepsTextureFallback()

@@ -1129,7 +1129,7 @@ public sealed class HostSession
                 stroke_count = expectedStrokeCount,
                 stroke_source = strokeSource
             });
-            Log.Info($"Reuse Paint: replaying {expectedStrokeCount} recorded strokes exactly.");
+            Log.Info($"Reuse Paint: replaying {expectedStrokeCount} recorded strokes as continuous drags.");
             var response = await Runtime.SendPaintAsync(payload, cancellationToken);
             var message = FriendlyBridgeMessage(response.Message.Length > 0 ? response.Message : response.Stage);
             var (replyTextureSize, strokeCount) = ParseReplayMetadata(response.Raw);
@@ -1143,7 +1143,7 @@ public sealed class HostSession
                 }
                 LogFinalProgressOnce();
                 var completed = strokeCount > 0
-                    ? $"Reuse Paint: replayed {strokeCount} recorded strokes exactly | size={replyTextureSize}"
+                    ? $"Reuse Paint: replayed {strokeCount} dabs ({expectedStrokeCount} recorded strokes) | size={replyTextureSize}"
                     : "Reuse Paint: recorded strokes replayed.";
                 Log.Info(completed);
                 return new PaintTextureReplayResult(
@@ -1222,7 +1222,8 @@ public sealed class HostSession
             }
             return (
                 Int(metadata, "texture_size", 0),
-                Int(metadata, "replay_strokes_total", 0));
+                Int(metadata, "replay_emitted_dabs",
+                    Int(metadata, "replay_strokes_total", 0)));
         }
         catch
         {
@@ -1263,6 +1264,29 @@ public sealed class HostSession
                 $"uv={withUv} uvMissing={withoutUv} uvFromAnchor={reconstructed} " +
                 $"skipped={skipped} uniqueUv={uniqueUv} " +
                 $"cells={cells}/{grid * grid} ({fraction:P1})");
+            var emitted = Int(metadata, "replay_emitted_dabs", parsed);
+            var interpolated = Int(metadata, "replay_interpolated_dabs", 0);
+            var deduplicated = Int(metadata, "replay_deduplicated_dabs", 0);
+            var drags = Int(metadata, "replay_drag_count", 0);
+            var segments = Int(metadata, "replay_drag_segments", 0);
+            var breaks = Int(metadata, "replay_drag_breaks", 0);
+            var capped = Int(metadata, "replay_interpolation_capped_segments", 0);
+            var truncated = Int(metadata, "replay_interpolation_truncated_dabs", 0);
+            var radiusMin = Number(metadata, "replay_interpolation_radius_min", 0.0);
+            var radiusMax = Number(metadata, "replay_interpolation_radius_max", 0.0);
+            Log.Info(
+                $"Reuse Paint interpolation: recorded={parsed} emitted={emitted} " +
+                $"interpolated={interpolated} deduped={deduplicated} " +
+                $"drags={drags} segments={segments} breaks={breaks} " +
+                $"cappedSegments={capped} truncated={truncated} " +
+                $"radius={radiusMin:0.####}-{radiusMax:0.####}");
+            if (truncated > 0 || capped > 0)
+            {
+                Log.Warn(
+                    "Reuse Paint interpolation warning: a drag exceeded the dab cap; " +
+                    "the replay kept the recorded points but may show small gaps in " +
+                    "the longest segments.");
+            }
             if (withoutUv > 0 || skipped > 0)
             {
                 Log.Warn(
