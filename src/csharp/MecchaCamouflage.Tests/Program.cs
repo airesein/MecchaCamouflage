@@ -96,20 +96,12 @@ var tests = new List<(string Name, Action Run)>
     ("ESP snaplines default on", EspSnaplinesDefaultOn),
     ("regions default to side and back paint", RegionsDefaultToSideAndBackPaint),
     ("image design defaults are safe and persist", ImageDesignDefaultsAreSafeAndPersist),
+    ("image front head brush size validates and reaches the plan", ImageFrontHeadBrushSizeValidatesAndReachesPlan),
     ("image design preserves the fukuyoka body type", ImageDesignPreservesFukuyokaBodyType),
     ("web Image Fill payload uses an RGB object", WebImageFillPayloadUsesRgbObject),
     ("image layer crop validates normalized bounds", ImageLayerCropValidatesNormalizedBounds),
     ("legacy image transforms migrate to individual layers", LegacyImageTransformsMigrateToIndividualLayers),
     ("image preset round-trips an uncompressed container", ImagePresetRoundTripsUncompressedContainer),
-    ("paint texture archive normalizes manifest texture names", PaintTextureArchiveNormalizesManifest),
-    ("paint stroke recording round-trips raw brush data", PaintStrokeRecordingRoundTripsRawData),
-    ("reuse paint uses recorded strokes only", ReusePaintUsesRecordedStrokes),
-    ("old texture-only archives direct users to Preview", PaintStrokeArchiveKeepsTextureFallback),
-    ("native stroke recording uses per-slot ProcessEvent originals", NativeStrokeRecordingGuardsReplay),
-    ("native packed paint batches decode into per-stroke brush", NativePackedPaintBatchDecoding),
-    ("web ui exposes paint stroke recording controls", WebUiExposesPaintStrokeRecording),
-    ("paint stroke recording strings exist in every locale", PaintStrokeRecordingStringsExistInEveryLocale),
-    ("reuse paint recorded-only commands keep preview", ReusePaintRequestsDirectUvReplay),
     ("v1 image preset expands global transforms to layers", V1ImagePresetExpandsGlobalTransformsToLayers),
     ("GUI image save persists the active preset state", GuiImageSavePersistsActivePresetState),
     ("legacy image config migrates to active image state", LegacyImageConfigMigratesToDiskLibrary),
@@ -129,7 +121,6 @@ var tests = new List<(string Name, Action Run)>
     ("web ui keeps setting and log tabs distinct without visual noise", WebUiSeparatesSettingAndLogTabs),
     ("web ui scopes edit actions to the active settings tab", WebUiScopesEditActionsToActiveSettingsTab),
     ("web ui keeps manual paint controls inside logs", WebUiOffersManualPaintControls),
-    ("web ui enable reuse paint controls from the path input", WebUiEnablesReusePaintFromPathInput),
     ("runtime snapshot reports manual paint state", RuntimeSnapshotReportsManualPaintState),
     ("paint feedback uses one severity path for buttons and hotkeys", PaintFeedbackUsesOneSeverityPath),
     ("web ui reports the WebView zoom factor in the footer", WebUiReportsWebViewZoomFactorInFooter),
@@ -282,6 +273,112 @@ static void ImageDesignDefaultsAreSafeAndPersist()
         DataBase64 = Convert.ToBase64String([1, 2, 3])
     };
     Assert(webpLayer.TryValidate(out _), "image source layers with WebP format should be accepted");
+}
+
+static void ImageFrontHeadBrushSizeValidatesAndReachesPlan()
+{
+    var design = new ImagePaintSettings
+    {
+        Enabled = true,
+        Revision = 1,
+        CanvasEncodingVersion = ImagePaintSettings.BackgroundPbrCanvasEncodingVersion,
+        BodyType = "round",
+        CanvasRgbaBase64 = Convert.ToBase64String(new byte[ImagePaintSettings.CanvasByteLength]),
+        Layers =
+        [
+            new ImagePaintLayer
+            {
+                FileName = "head.png",
+                MimeType = "image/png",
+                DataBase64 = Convert.ToBase64String([1])
+            }
+        ]
+    };
+    Assert(design.TryValidate(out _) && design.FrontHeadBrushSizeTexels == 0.0,
+        "a zero front head brush size must default to inheriting the normal brush");
+
+    design.FrontHeadBrushSizeTexels = 15.0;
+    Assert(design.TryValidate(out _), "front head brush sizes between 1 and 20 should be valid");
+
+    design.FrontHeadBrushSizeTexels = 21.0;
+    Assert(!design.TryValidate(out _), "front head brush sizes above 20 should be rejected");
+
+    design.FrontHeadBrushSizeTexels = -1.0;
+    Assert(!design.TryValidate(out _), "negative front head brush sizes should be rejected");
+
+    design.FrontHeadBrushSizeTexels = 25.0;
+    design.ClampDraft();
+    Assert(Math.Abs(design.FrontHeadBrushSizeTexels - 20.0) < 0.000001,
+        "ClampDraft should clamp an oversized front head brush to 20");
+
+    design.FrontHeadBrushSizeTexels = -3.0;
+    design.ClampDraft();
+    Assert(design.FrontHeadBrushSizeTexels == 0.0,
+        "ClampDraft should map a non-positive front head brush to inherit");
+
+    design.FrontHeadBrushSizeTexels = 0.0;
+    var image = new ImagePaintOptions(
+        Width: ImagePaintSettings.CanvasWidth,
+        Height: ImagePaintSettings.CanvasHeight,
+        RgbaBase64: design.CanvasRgbaBase64,
+        AlphaMode: "skip",
+        BackgroundColor: RgbColor.White,
+        Placement: "fit",
+        BodyType: "round",
+        FrontRegionMode: "skip",
+        RightRegionMode: "skip",
+        BackRegionMode: "skip",
+        LeftRegionMode: "skip",
+        FillColor: RgbColor.White,
+        FillMetallic: 1.0,
+        FillRoughness: 0.0,
+        FillEmissive: 0.0,
+        BrushSizeTexels: 5.0,
+        FrontHeadBrushSizeTexels: 8.0,
+        ColorCompressionTolerance: 0.0,
+        Metallic: 0.0,
+        Roughness: 1.0,
+        Emissive: 0.0,
+        BackgroundMetallic: 0.0,
+        BackgroundRoughness: 1.0,
+        BackgroundEmissive: 0.0,
+        Revision: 1);
+    var payload = BridgePayloadBuilder.BuildPaintPayload(
+        new AppSettings(), 42, "Game.exe", new PaintRequestOptions(Image: image));
+    using (var document = JsonDocument.Parse(payload))
+    {
+        var source = document.RootElement.GetProperty("paint_source");
+        Assert(Math.Abs(source.GetProperty("image_paint_front_head_brush_size_texels").GetDouble() - 8.0) < 0.000001,
+            "the image design payload must carry the front head brush size");
+        Assert(Math.Abs(source.GetProperty("image_paint_brush_size_texels").GetDouble() - 5.0) < 0.000001,
+            "the normal Image Paint brush size must remain independent of the front head brush size");
+    }
+
+    var root = FindRepositoryRoot();
+    var html = ReadRepositoryText(Path.Combine(root, "src", "csharp", "MecchaCamouflage.WebHost", "web", "index.html"));
+    var app = ReadRepositoryText(Path.Combine(root, "src", "csharp", "MecchaCamouflage.WebHost", "web", "app.js"));
+    Assert(html.Contains("id=\"image-front-head-brush-size\"", StringComparison.Ordinal) &&
+           html.Contains("data-i18n=\"image.front_head.brush.size\"", StringComparison.Ordinal),
+        "the Image tab must expose a front head brush size control with its own label");
+    Assert(app.Contains("frontHeadBrushSizeTexels", StringComparison.Ordinal) &&
+           app.Contains("bindImageRangePair(\"image-front-head-brush-size\"", StringComparison.Ordinal),
+        "the web editor must bind and serialize the front head brush size");
+
+    var bridge = ReadRepositoryText(Path.Combine(root, "src", "native", "bridge", "bridge.cpp"));
+    Assert(bridge.Contains("image_paint_front_head_brush_size_texels", StringComparison.Ordinal) &&
+           bridge.Contains("mesh_first_front_head_sample", StringComparison.Ordinal) &&
+           bridge.Contains("sample.image_face_tile == 0", StringComparison.Ordinal) &&
+           bridge.Contains("front_head_brush_radius_uv", StringComparison.Ordinal) &&
+           bridge.Contains("image_paint_front_head_samples", StringComparison.Ordinal) &&
+           bridge.Contains("image_paint_front_head_strokes", StringComparison.Ordinal),
+        "the native plan must apply the head brush only to front-panel head samples and report diagnostics");
+
+    var catalog = LocalizationCatalog.Load();
+    foreach (var locale in LocalizationCatalog.SupportedLocales)
+    {
+        Assert(catalog.Text(locale.Code, "image.front_head.brush.size") != "image.front_head.brush.size",
+            $"the front head brush label must resolve for {locale.Code}");
+    }
 }
 
 static void ImageDesignPreservesFukuyokaBodyType()
@@ -762,6 +859,7 @@ static void ImagePayloadCarriesFullCanonicalCanvas()
         0.0,
         0.0,
         5.0,
+        0.0,
         0.0,
         0.0,
         1.0,
@@ -3374,46 +3472,6 @@ static void WebUiOffersManualPaintControls()
         "manual Paint controls must reuse the same four-button action bar as the settings tabs");
 }
 
-static void WebUiEnablesReusePaintFromPathInput()
-{
-    var repository = FindRepositoryRoot();
-    var markup = ReadRepositoryText(Path.Combine(
-        repository, "src", "csharp", "MecchaCamouflage.WebHost", "web", "index.html"));
-    var app = ReadRepositoryText(Path.Combine(
-        repository, "src", "csharp", "MecchaCamouflage.WebHost", "web", "app.js"));
-
-    Assert(markup.Contains("id=\"image-export-path\"", StringComparison.Ordinal) &&
-           markup.Contains("class=\"action-bar reuse-paint-grid\"", StringComparison.Ordinal),
-        "Reuse Paint must keep the path input and use the shared action-bar styling");
-    Assert(app.Contains("function reusePaintPath()", StringComparison.Ordinal) &&
-           app.Contains("function renderReusePaintControls()", StringComparison.Ordinal) &&
-           app.Contains("const hasPath = reusePaintPath().length > 0", StringComparison.Ordinal) &&
-           app.Contains("start.disabled = !hasPath || running", StringComparison.Ordinal) &&
-           app.Contains("preview.disabled = !hasPath || running", StringComparison.Ordinal) &&
-           app.Contains("exportPath.addEventListener(\"input\"", StringComparison.Ordinal) &&
-           app.Contains("schedulePaintArchiveStatusRefresh", StringComparison.Ordinal),
-        "Start and Preview must enable from non-empty path input text");
-    Assert(app.Contains("activePaintKind !== \"reuse\"", StringComparison.Ordinal) &&
-           app.Contains("activePreviewKind !== \"reuse\"", StringComparison.Ordinal) &&
-           app.Contains("send(\"reusePaintStart\", { manifestPath }", StringComparison.Ordinal) &&
-           app.Contains("send(\"reusePaintPreview\", { manifestPath }", StringComparison.Ordinal) &&
-           app.Contains("send(\"reusePaintStop\"", StringComparison.Ordinal) &&
-           app.Contains("send(\"reusePaintStopPreview\"", StringComparison.Ordinal),
-        "Stop and Stop Preview must follow the active Reuse Paint state and send the matching commands");
-    Assert(!app.Contains("byId(\"image-reuse-paint\")", StringComparison.Ordinal),
-        "the old single Reuse Paint action must be removed");
-    Assert(!markup.Contains("data-reuse-paint-strategy", StringComparison.Ordinal) &&
-           !app.Contains("reusePaintStrategy", StringComparison.Ordinal) &&
-           !app.Contains("reuse.strategy.", StringComparison.Ordinal),
-        "Reuse Paint must not expose Adaptive/Contour/Base+Detail strategy controls");
-    Assert(markup.Contains("id=\"image-archive-status\"", StringComparison.Ordinal) &&
-           app.Contains("function refreshPaintArchiveStatus", StringComparison.Ordinal) &&
-           app.Contains("send(\"inspectPaintExport\", { manifestPath: path }", StringComparison.Ordinal) &&
-           app.Contains("archive.status.strokes", StringComparison.Ordinal) &&
-           app.Contains("archive.status.textureOnly", StringComparison.Ordinal),
-        "the UI must show the recorded-stroke status for the selected archive");
-}
-
 static void RuntimeSnapshotReportsManualPaintState()
 {
     using var temp = new TempHome();
@@ -3797,81 +3855,6 @@ static void HostAndCaptureToolPreserveFukuyoka()
            !mainForm.Contains("private static string NormalizeImageBodyType", StringComparison.Ordinal) &&
            !hostSession.Contains("private static string NormalizeImageBodyType", StringComparison.Ordinal),
         "guide requests, artifacts, and saved design manifests must share one body-type contract");
-}
-
-static void PaintTextureArchiveNormalizesManifest()
-{
-    var root = Path.Combine(Path.GetTempPath(), "meccha-paint-archive-" + Guid.NewGuid().ToString("N"));
-    try
-    {
-        Directory.CreateDirectory(root);
-        var source = Path.Combine(root, "source");
-        Directory.CreateDirectory(source);
-        var albedoPng = Path.Combine(source, "paint-1-albedo.png");
-        var pbrPng = Path.Combine(source, "paint-1-pbr.png");
-        var albedoRgba = Path.Combine(source, "paint-1-albedo.rgba");
-        var pbrRgba = Path.Combine(source, "paint-1-pbr.rgba");
-        File.WriteAllBytes(albedoPng, new byte[] { 1, 2, 3, 4 });
-        File.WriteAllBytes(pbrPng, new byte[] { 5, 6, 7, 8 });
-        File.WriteAllBytes(albedoRgba, new byte[] { 9, 10, 11, 12 });
-        File.WriteAllBytes(pbrRgba, new byte[] { 13, 14, 15, 16 });
-        var manifest = Path.Combine(source, "paint-1.json");
-        File.WriteAllText(manifest, """{"schema":"meccha_paint_texture_export_v1","texture_size":1024,"albedo_rgba":"paint-1-albedo.rgba","pbr_rgba":"paint-1-pbr.rgba","albedo_png":"paint-1-albedo.png","pbr_png":"paint-1-pbr.png"}""");
-        var archive = Path.Combine(root, "paint-1.mcpaint");
-        PaintTextureArchive.Write(archive, manifest, albedoRgba, pbrRgba, albedoPng, pbrPng);
-
-        using (var zip = ZipFile.OpenRead(archive))
-        {
-            var entry = zip.GetEntry("manifest.json");
-            Assert(entry is not null, "the archive must contain a manifest");
-            using var reader = new StreamReader(entry!.Open());
-            var json = JsonNode.Parse(reader.ReadToEnd())!.AsObject();
-            Assert(json["albedo_png"]!.GetValue<string>() == "albedo.png" &&
-                   json["pbr_png"]!.GetValue<string>() == "pbr.png" &&
-                   json["albedo_rgba"]!.GetValue<string>() == "albedo.rgba" &&
-                   json["pbr_rgba"]!.GetValue<string>() == "pbr.rgba",
-                "the archive manifest must point at the packaged entry names");
-        }
-
-        var extracted = Path.Combine(root, "extracted");
-        PaintTextureArchive.Extract(archive, extracted);
-        Assert(File.Exists(Path.Combine(extracted, "albedo.png")) &&
-               File.Exists(Path.Combine(extracted, "pbr.png")),
-            "the archive must extract the packaged textures");
-
-        var legacyArchive = Path.Combine(root, "legacy.mcpaint");
-        using (var zip = ZipFile.Open(legacyArchive, ZipArchiveMode.Create))
-        {
-            var legacyManifest = zip.CreateEntry("manifest.json");
-            using (var writer = new StreamWriter(legacyManifest.Open()))
-                writer.Write("""{"schema":"meccha_paint_texture_export_v1","texture_size":1024,"albedo_rgba":"old-albedo.rgba","pbr_rgba":"old-pbr.rgba","albedo_png":"old-albedo.png","pbr_png":"old-pbr.png"}""");
-            foreach (var (name, bytes) in new[]
-                     {
-                         ("albedo.png", new byte[] { 1 }),
-                         ("pbr.png", new byte[] { 2 }),
-                         ("albedo.rgba", new byte[] { 3 }),
-                         ("pbr.rgba", new byte[] { 4 })
-                     })
-            {
-                var entry = zip.CreateEntry(name);
-                using var stream = entry.Open();
-                stream.Write(bytes, 0, bytes.Length);
-            }
-        }
-        var legacyExtracted = Path.Combine(root, "legacy");
-        PaintTextureArchive.Extract(legacyArchive, legacyExtracted);
-        var normalized = JsonNode.Parse(File.ReadAllText(Path.Combine(legacyExtracted, "manifest.json")))!.AsObject();
-        Assert(normalized["albedo_png"]!.GetValue<string>() == "albedo.png" &&
-               normalized["pbr_png"]!.GetValue<string>() == "pbr.png" &&
-               normalized["albedo_rgba"]!.GetValue<string>() == "albedo.rgba" &&
-               normalized["pbr_rgba"]!.GetValue<string>() == "pbr.rgba",
-            "extraction must normalize legacy manifests to the packaged entry names");
-    }
-    finally
-    {
-        if (Directory.Exists(root))
-            Directory.Delete(root, true);
-    }
 }
 
 static void ProfileRefreshSupportsFukuyoka()
@@ -5844,538 +5827,6 @@ static void DevelopmentBuildsUseIsolatedVersionScopes()
     File.WriteAllText(Path.Combine(first.ImagePresetsDirectory, "marker"), "first build");
     Assert(!File.Exists(Path.Combine(second.ImagePresetsDirectory, "marker")),
         "distinct build identities must not share Image preset storage");
-}
-
-static void PaintStrokeRecordingRoundTripsRawData()
-{
-    var sample = new PaintStrokeSample(
-        U: 0.123456789,
-        V: 0.987654321,
-        Channel: 7,
-        Radius: 0.0123456,
-        Hardness: 0.77,
-        Opacity: 0.5,
-        Spacing: 0.25,
-        Falloff: 1,
-        BlendMode: 2,
-        Rotation: 0.125,
-        BrushTexturePath: "Brush.Tip",
-        AlbedoR: 128.0 / 255.0,
-        AlbedoG: 0.2509804,
-        AlbedoB: 0.7529412,
-        AlbedoA: 1.0,
-        Metallic: 0.3,
-        Roughness: 0.65,
-        Height: 0.1,
-        Emissive: 0.2,
-        ApplyMode: 1);
-    var json = PaintStrokeFile.Serialize([sample], "unit_test_recording", 2);
-    Assert(PaintStrokeFile.TryParse(json, out var strokes, out var summary, out var message), message);
-    Assert(summary.Count == 1 && summary.Source == "unit_test_recording" && summary.Dropped == 2,
-        "the strokes summary must preserve count, source, and dropped values");
-    Assert(strokes.Count == 1, "the strokes file must round-trip one stroke");
-    var parsed = strokes[0];
-    Assert(Math.Abs(parsed.U - sample.U) < 1e-12 &&
-           Math.Abs(parsed.V - sample.V) < 1e-12 &&
-           Math.Abs(parsed.Radius - sample.Radius) < 1e-12 &&
-           Math.Abs(parsed.Hardness - sample.Hardness) < 1e-12 &&
-           Math.Abs(parsed.Opacity - sample.Opacity) < 1e-12 &&
-           Math.Abs(parsed.Spacing - sample.Spacing) < 1e-12 &&
-           Math.Abs(parsed.Rotation - sample.Rotation) < 1e-12 &&
-           parsed.Channel == sample.Channel &&
-           parsed.Falloff == sample.Falloff &&
-           parsed.BlendMode == sample.BlendMode &&
-           parsed.ApplyMode == sample.ApplyMode &&
-           Math.Abs(parsed.AlbedoR - sample.AlbedoR) < 1e-12 &&
-           Math.Abs(parsed.AlbedoG - sample.AlbedoG) < 1e-12 &&
-           Math.Abs(parsed.AlbedoB - sample.AlbedoB) < 1e-12 &&
-           Math.Abs(parsed.AlbedoA - sample.AlbedoA) < 1e-12 &&
-           Math.Abs(parsed.Metallic - sample.Metallic) < 1e-12 &&
-           Math.Abs(parsed.Roughness - sample.Roughness) < 1e-12 &&
-           Math.Abs(parsed.Height - sample.Height) < 1e-12 &&
-           Math.Abs(parsed.Emissive - sample.Emissive) < 1e-12 &&
-           parsed.BrushTexturePath == sample.BrushTexturePath,
-        "raw stroke values must survive serialization without colour-space conversion");
-    Assert(!json.Contains("sRGB", StringComparison.OrdinalIgnoreCase) &&
-           !json.Contains("compressed", StringComparison.OrdinalIgnoreCase),
-        "the recorded stroke container must not imply a colour or compression transform");
-}
-
-static void ReusePaintUsesRecordedStrokes()
-{
-    var root = FindRepositoryRoot();
-    var host = ReadRepositoryText(Path.Combine(
-        root, "src", "csharp", "MecchaCamouflage.Controller", "HostSession.cs"));
-    var native = ReadRepositoryText(Path.Combine(root, "src", "native", "bridge", "bridge.cpp"));
-    var header = ReadRepositoryText(Path.Combine(
-        root, "src", "native", "include", "paint_stroke_recording.hpp"));
-
-    var startMethod = host.IndexOf(
-        "public async Task<PaintTextureReuseResult> StartReusePaintAsync",
-        StringComparison.Ordinal);
-    var inspectMethod = host.IndexOf(
-        "public Task<PaintTextureInspectResult> InspectPaintExportAsync",
-        StringComparison.Ordinal);
-    var stopPreviewMethod = host.IndexOf(
-        "public async Task<HostCommandResult> StopReusePaintPreviewAsync",
-        StringComparison.Ordinal);
-    Assert(startMethod >= 0 && inspectMethod > startMethod && stopPreviewMethod > inspectMethod,
-        "Reuse Paint start, archive inspection, and stop-preview must remain discoverable");
-    var start = host[startMethod..inspectMethod];
-    Assert(start.Contains("source.StrokesPath", StringComparison.Ordinal) &&
-           start.Contains("source.StrokeCount <= 0", StringComparison.Ordinal) &&
-           start.Contains("ReplayRecordedStrokesAsync(", StringComparison.Ordinal),
-        "Reuse Paint must replay recorded strokes when the archive contains them");
-    Assert(start.Contains("archive_has_no_strokes", StringComparison.Ordinal) &&
-           start.Contains("Use Preview", StringComparison.Ordinal) &&
-           !start.Contains("ReplayPaintTextureAsync(", StringComparison.Ordinal) &&
-           !start.Contains("strategy", StringComparison.OrdinalIgnoreCase),
-        "Reuse Paint must not fall back to a texture strategy; texture-only archives direct the user to Preview");
-    var inspect = host[inspectMethod..stopPreviewMethod];
-    Assert(inspect.Contains("source.StrokeCount", StringComparison.Ordinal) &&
-           inspect.Contains("source.StrokeCount > 0", StringComparison.Ordinal) &&
-           inspect.Contains("TextureSize", StringComparison.Ordinal),
-        "the archive inspector must report the recorded-stroke count without applying paint");
-
-    var exactStart = host.IndexOf(
-        "public async Task<PaintTextureReplayResult> ReplayRecordedStrokesAsync",
-        StringComparison.Ordinal);
-    var exactEnd = host.IndexOf(
-        "private static (int TextureSize, int StrokeCount) ParseReplayMetadata",
-        exactStart,
-        StringComparison.Ordinal);
-    Assert(exactStart >= 0 && exactEnd > exactStart,
-        "the exact recorded-stroke replay method must remain discoverable");
-    var exact = host[exactStart..exactEnd];
-    Assert(exact.Contains("type = \"replay_recorded_strokes\"", StringComparison.Ordinal) &&
-           exact.Contains("strokes_path = strokesPath", StringComparison.Ordinal) &&
-           !exact.Contains("import_paint_texture", StringComparison.Ordinal),
-        "exact replay must send the raw strokes file instead of importing a texture");
-    Assert(exact.Contains("UsedRecordedStrokes", StringComparison.Ordinal) ||
-           exact.Contains(", true)", StringComparison.Ordinal),
-        "exact replay results must be flagged as recorded-stroke replay");
-
-    Assert(native.Contains("replay_texture_resampling\\\":false", StringComparison.Ordinal) &&
-           native.Contains("replay_color_conversion\\\":false", StringComparison.Ordinal) &&
-           native.Contains("replay_compression\\\":false", StringComparison.Ordinal) &&
-           native.Contains("exact_stroke_replay\\\":true", StringComparison.Ordinal),
-        "native exact replay must explicitly disable resampling, colour conversion, and compression");
-    Assert(native.Contains("replay_recorded_strokes_on_game_thread", StringComparison.Ordinal) &&
-           native.Contains("paint_stroke_recording::parse", StringComparison.Ordinal),
-        "native must parse recorded strokes and feed the existing PaintAtUVWithBrush job");
-    Assert(native.Contains("paint_stroke_interpolation::build", StringComparison.Ordinal) &&
-           native.Contains("replay_interpolated_dabs", StringComparison.Ordinal) &&
-           native.Contains("replay_emitted_dabs", StringComparison.Ordinal) &&
-           native.Contains("replay_deduplicated_dabs", StringComparison.Ordinal) &&
-           native.Contains("replay_drag_segments", StringComparison.Ordinal) &&
-           native.Contains("replay_compact_apply_used", StringComparison.Ordinal),
-        "native replay must interpolate recorded points into continuous drags, preserve per-stroke brush data, dedupe dense dabs, and report the compact-apply decision");
-    Assert(header.Contains("meccha_paint_strokes_v1", StringComparison.Ordinal) &&
-           header.Contains("albedo_r", StringComparison.Ordinal) &&
-           header.Contains("brush_texture_path", StringComparison.Ordinal),
-        "the native stroke schema must carry raw channel values and brush identity");
-    Assert(header.Contains("\"has_uv\"", StringComparison.Ordinal) &&
-           header.Contains("\"has_world_position\"", StringComparison.Ordinal) &&
-           header.Contains("\"world_x\"", StringComparison.Ordinal) &&
-           header.Contains("\"has_local_position\"", StringComparison.Ordinal) &&
-           header.Contains("\"local_x\"", StringComparison.Ordinal) &&
-           header.Contains("\"has_skeletal_triangle_anchor\"", StringComparison.Ordinal) &&
-           header.Contains("\"triangle_index\"", StringComparison.Ordinal) &&
-           header.Contains("\"barycentric_x\"", StringComparison.Ordinal) &&
-           header.Contains("\"effective_world_radius\"", StringComparison.Ordinal) &&
-           header.Contains("\"replication_source_a\"", StringComparison.Ordinal),
-        "the archive must preserve world/local anchors, compact barycentrics, and per-stroke effective brush fields");
-    Assert(native.Contains("recorded_strokes_resolve_uv", StringComparison.Ordinal) &&
-           native.Contains("recorded_stroke_profile_triangle_uv", StringComparison.Ordinal) &&
-           native.Contains("interpolate_triangle_uv", StringComparison.Ordinal) &&
-           native.Contains("recorded_strokes_replay_diagnostics", StringComparison.Ordinal) &&
-           native.Contains("replay_strokes_uv_reconstructed_from_anchor", StringComparison.Ordinal) &&
-           native.Contains("replay_strokes_skipped_invalid_geometry", StringComparison.Ordinal) &&
-           native.Contains("replay_unique_uv_quantized", StringComparison.Ordinal) &&
-           native.Contains("replay_coverage_fraction", StringComparison.Ordinal) &&
-           native.Contains("replay_coverage_region_counts", StringComparison.Ordinal) &&
-           native.Contains("replay_uv_all_same", StringComparison.Ordinal) &&
-           native.Contains("replay_coverage_low", StringComparison.Ordinal),
-        "replay must reconstruct missing UVs from the skeletal anchor and report coverage diagnostics instead of painting one corner");
-    Assert(host.Contains("LogReplayCoverageDiagnostics", StringComparison.Ordinal) &&
-           host.Contains("Reuse Paint coverage", StringComparison.Ordinal) &&
-           host.Contains("uvFromAnchor", StringComparison.Ordinal),
-        "the host must log the recorded-stroke coverage diagnostics for the user");
-    Assert(host.Contains("Reuse Paint interpolation", StringComparison.Ordinal) &&
-           host.Contains("replay_emitted_dabs", StringComparison.Ordinal) &&
-           host.Contains("replay_interpolated_dabs", StringComparison.Ordinal),
-        "the host must log recorded-versus-emitted/interpolated dab diagnostics for the user");
-}
-
-static void PaintStrokeArchiveKeepsTextureFallback()
-{
-    var root = Path.Combine(Path.GetTempPath(), "meccha-stroke-archive-" + Guid.NewGuid().ToString("N"));
-    try
-    {
-        Directory.CreateDirectory(root);
-        var albedoRgba = Path.Combine(root, "albedo.rgba");
-        var pbrRgba = Path.Combine(root, "pbr.rgba");
-        var albedoPng = Path.Combine(root, "albedo.png");
-        var pbrPng = Path.Combine(root, "pbr.png");
-        File.WriteAllBytes(albedoRgba, [1, 2, 3, 4]);
-        File.WriteAllBytes(pbrRgba, [5, 6, 7, 8]);
-        File.WriteAllBytes(albedoPng, [9]);
-        File.WriteAllBytes(pbrPng, [10]);
-        var strokesJson = Path.Combine(root, PaintStrokeFile.FileName);
-        File.WriteAllText(strokesJson, PaintStrokeFile.Serialize(
-            [new PaintStrokeSample(0.1, 0.2, 7, 0.01, 1, 1, 0.25, 2, 0, 0, "", 1, 0, 0, 1, 0, 0.65, 0, 0, 0)],
-            "archive_test"));
-        var manifest = Path.Combine(root, "manifest.json");
-        File.WriteAllText(manifest, JsonSerializer.Serialize(new
-        {
-            schema = "meccha_paint_texture_export_v1",
-            texture_size = 1,
-            albedo_rgba = "albedo.rgba",
-            pbr_rgba = "pbr.rgba",
-            albedo_png = "albedo.png",
-            pbr_png = "pbr.png",
-            stroke_count = 1,
-            stroke_source = "archive_test",
-            strokes_file = PaintStrokeFile.FileName
-        }));
-
-        var withStrokes = Path.Combine(root, "with-strokes.mcpaint");
-        PaintTextureArchive.Write(withStrokes, manifest, albedoRgba, pbrRgba, albedoPng, pbrPng, strokesJson);
-        var extracted = Path.Combine(root, "extracted");
-        PaintTextureArchive.Extract(withStrokes, extracted);
-        Assert(File.Exists(Path.Combine(extracted, PaintStrokeFile.FileName)),
-            "archives created with strokes must contain strokes.json");
-        Assert(PaintStrokeFile.TryReadSummary(
-                Path.Combine(extracted, PaintStrokeFile.FileName),
-                out var summary,
-                out var summaryMessage) &&
-               summary.Count == 1 &&
-               summary.Source == "archive_test",
-            "the archived strokes summary must be readable: " + summaryMessage);
-        using (var manifestDocument = JsonDocument.Parse(File.ReadAllText(Path.Combine(extracted, "manifest.json"))))
-        {
-            Assert(manifestDocument.RootElement.TryGetProperty("strokes_file", out var strokesFile) &&
-                   strokesFile.GetString() == PaintStrokeFile.FileName,
-                "archive normalization must preserve the strokes file reference");
-        }
-
-        var legacy = Path.Combine(root, "legacy.mcpaint");
-        PaintTextureArchive.Write(legacy, manifest, albedoRgba, pbrRgba, albedoPng, pbrPng);
-        var legacyExtracted = Path.Combine(root, "legacy-extracted");
-        PaintTextureArchive.Extract(legacy, legacyExtracted);
-        Assert(!File.Exists(Path.Combine(legacyExtracted, PaintStrokeFile.FileName)),
-            "an archive written without strokes must remain texture-only");
-
-        var repositoryRoot = FindRepositoryRoot();
-        var host = ReadRepositoryText(Path.Combine(
-            repositoryRoot,
-            "src", "csharp", "MecchaCamouflage.Controller", "HostSession.cs"));
-        Assert(host.Contains("TryReadPaintStrokesManifest", StringComparison.Ordinal) &&
-               host.Contains("strokes_file", StringComparison.Ordinal) &&
-               host.Contains("PreviewPaintTextureAsync(", StringComparison.Ordinal) &&
-               host.Contains("archive_has_no_strokes", StringComparison.Ordinal) &&
-               !host.Contains("ReplayPaintTextureAsync(", StringComparison.Ordinal),
-            "old texture-only archives must not use a strategy; Start directs the user to Preview");
-    }
-    finally
-    {
-        try { Directory.Delete(root, true); } catch { }
-    }
-}
-
-static void NativeStrokeRecordingGuardsReplay()
-{
-    var root = FindRepositoryRoot();
-    var bridge = ReadRepositoryText(Path.Combine(root, "src", "native", "bridge", "bridge.cpp"));
-
-    Assert(bridge.Contains("start_stroke_recording_on_game_thread", StringComparison.Ordinal) &&
-           bridge.Contains("stop_stroke_recording_on_game_thread", StringComparison.Ordinal) &&
-           bridge.Contains("clear_stroke_recording_on_game_thread", StringComparison.Ordinal) &&
-           bridge.Contains("export_strokes_on_game_thread", StringComparison.Ordinal) &&
-           bridge.Contains("replay_recorded_strokes_on_game_thread", StringComparison.Ordinal),
-        "native must expose start/stop/clear/export/replay recording commands");
-    Assert(bridge.Contains("recorded_strokes_capture(params", StringComparison.Ordinal) &&
-           bridge.Contains("allow_recording", StringComparison.Ordinal) &&
-           bridge.Contains("g_recorded_strokes_suppress", StringComparison.Ordinal),
-        "the app's own paint must be recordable while replay is suppressed");
-    Assert(bridge.Contains("suppress_stroke_recording = true", StringComparison.Ordinal) &&
-           bridge.Contains("!job->suppress_stroke_recording", StringComparison.Ordinal),
-        "replay jobs must never append their own PaintAtUVWithBrush calls to the recording");
-    Assert(bridge.Contains("recorded_strokes_capture_spec_begin_call", StringComparison.Ordinal) &&
-           bridge.Contains("recorded_strokes_receiver_is_local", StringComparison.Ordinal) &&
-           bridge.Contains("g_recorded_spec_guard", StringComparison.Ordinal) &&
-           bridge.Contains("paint_at_uv_with_brush", StringComparison.Ordinal),
-        "the ProcessEvent detours must filter to the local component and PaintAtUVWithBrush without double-capturing nested global/per-component calls");
-    Assert(bridge.Contains("resolve_process_event_original(", StringComparison.Ordinal) &&
-           bridge.Contains("for (const auto& entry : g_process_event_hook_slots)", StringComparison.Ordinal) &&
-           !bridge.Contains("hook_process_event_original_mismatch", StringComparison.Ordinal),
-        "each ProcessEvent vtable slot must chain through its own verified original instead of rejecting a different UE entry point");
-    Assert(bridge.Contains("g_recorded_strokes_suppress.fetch_add(1", StringComparison.Ordinal) &&
-           bridge.Contains("g_recorded_strokes_suppress.fetch_sub(1", StringComparison.Ordinal),
-        "replay calls must bracket their PaintAtUVWithBrush transport with recording suppression");
-    Assert(bridge.Contains("g_recorded_strokes_hook_slot", StringComparison.Ordinal) &&
-           bridge.Contains("uninstall_process_event_vtable_hook_slot(", StringComparison.Ordinal),
-        "Stop must restore the exact patched vtable slot even after the component pointer goes stale");
-    Assert(bridge.Contains("is_replay_recorded_strokes_request", StringComparison.Ordinal) &&
-           bridge.Contains("start_mesh_first_paint_async_job(job->request, job)", StringComparison.Ordinal),
-        "recorded-stroke replay must reuse the existing async paint dispatcher");
-    Assert(bridge.Contains("PaintAtScreenPosition", StringComparison.Ordinal) &&
-           bridge.Contains("recorded_strokes_capture_paint_entry", StringComparison.Ordinal) &&
-           bridge.Contains("recorded_strokes_screen_position_function", StringComparison.Ordinal) &&
-           bridge.Contains("captured_paint_at_screen_position", StringComparison.Ordinal),
-        "the game's own brush route (RuntimePaintableComponent::PaintAtScreenPosition) must be captured separately from the app's PaintAtUVWithBrush transport");
-    Assert(bridge.Contains("recorded_strokes_local_components", StringComparison.Ordinal) &&
-           bridge.Contains("recorded_strokes_accept_any_receiver", StringComparison.Ordinal) &&
-           bridge.Contains("screen_position_return_offset", StringComparison.Ordinal) &&
-           bridge.Contains("screen_position_empty_returns", StringComparison.Ordinal) &&
-           bridge.Contains("ignored_nonlocal_receivers", StringComparison.Ordinal),
-        "recording must cover all local paint components and expose zero-count diagnostics");
-    Assert(bridge.Contains("recorded_strokes_install_global_process_event_hook", StringComparison.Ordinal) &&
-           bridge.Contains("global_hooked_process_event", StringComparison.Ordinal) &&
-           bridge.Contains("MH_CreateHook", StringComparison.Ordinal) &&
-           bridge.Contains("trusted_process_event_target", StringComparison.Ordinal),
-        "recording must prefer a verified global ProcessEvent MinHook instead of only one vtable slot");
-    Assert(bridge.Contains("recorded_paint_function_is_candidate", StringComparison.Ordinal) &&
-           bridge.Contains("recorded_paint_function_spec", StringComparison.Ordinal) &&
-           bridge.Contains("PaintAtScreenPosition", StringComparison.Ordinal) &&
-           bridge.Contains("PaintAtWorldPosition", StringComparison.Ordinal) &&
-           bridge.Contains("strokebatch", StringComparison.Ordinal) &&
-           bridge.Contains("RecordedPaintKind::StrokeBatch", StringComparison.Ordinal),
-        "the global filter must resolve paint-at-UV/screen/world and stroke-batch UFunctions by name and reflected layout");
-    Assert(bridge.Contains("recorded_strokes_discovery_record", StringComparison.Ordinal) &&
-           bridge.Contains("discovered_paint_functions", StringComparison.Ordinal) &&
-           bridge.Contains("discovery_paint_layout_unavailable", StringComparison.Ordinal) &&
-           bridge.Contains("zero_count_reason", StringComparison.Ordinal) &&
-           bridge.Contains("paint_events_observed", StringComparison.Ordinal) &&
-           bridge.Contains("paint_events_ignored_receiver", StringComparison.Ordinal),
-        "a discovery window must list paint-related UFunctions/classes and explain count=0");
-    Assert(bridge.Contains("recorded_brush_at_component", StringComparison.Ordinal) &&
-           bridge.Contains("CurrentBrushSettings", StringComparison.Ordinal) &&
-           bridge.Contains("recorded_strokes_capture_spec_before", StringComparison.Ordinal) &&
-           bridge.Contains("spec.brush_offset", StringComparison.Ordinal),
-        "each captured stroke must keep its call BrushSettings or the component CurrentBrushSettings at that call");
-    Assert(bridge.Contains("recorded_strokes_capture_queue", StringComparison.Ordinal) &&
-           bridge.Contains("QueuedLocalPaintBatches", StringComparison.Ordinal) &&
-           bridge.Contains("StrokeChunkBuffer", StringComparison.Ordinal) &&
-           bridge.Contains("captured_recorded_queue_strokes", StringComparison.Ordinal) &&
-           bridge.Contains("captured_server_stroke_batches", StringComparison.Ordinal),
-        "the recorded-stroke queue and server/batch sources must be captured and counted as fallbacks");
-}
-
-static void NativePackedPaintBatchDecoding()
-{
-    var root = FindRepositoryRoot();
-    var bridge = ReadRepositoryText(Path.Combine(root, "src", "native", "bridge", "bridge.cpp"));
-    var layout = ReadRepositoryText(Path.Combine(root, "src", "native", "include", "packed_paint_batch.hpp"));
-    var recording = ReadRepositoryText(Path.Combine(root, "src", "native", "include", "paint_stroke_recording.hpp"));
-    var transfer = ReadRepositoryText(Path.Combine(root, "src", "csharp", "MecchaCamouflage.Controller", "PaintTextureTransfer.cs"));
-
-    Assert(layout.Contains("HeaderSize = 0x15", StringComparison.Ordinal) &&
-           layout.Contains("GroupedHeaderSize = 0x17", StringComparison.Ordinal) &&
-           layout.Contains("ModeGrouped = 4", StringComparison.Ordinal) &&
-           layout.Contains("declared_count", StringComparison.Ordinal) &&
-           layout.Contains("group_count", StringComparison.Ordinal) &&
-           layout.Contains("packed_header_too_short", StringComparison.Ordinal) &&
-           layout.Contains("packed_mode_unsupported", StringComparison.Ordinal),
-        "packed batches must expose their mode/source GUID/count/group-count header and reject short or unknown payloads");
-    Assert(bridge.Contains("RecordedPaintKind::PackedStrokeBatch", StringComparison.Ordinal) &&
-           bridge.Contains("PackedData", StringComparison.Ordinal) &&
-           bridge.Contains("StrokeCount", StringComparison.Ordinal) &&
-           bridge.Contains("packed_paint_batch::parse_header", StringComparison.Ordinal) &&
-           bridge.Contains("recorded_strokes_packed_scope_begin", StringComparison.Ordinal),
-        "MulticastPackedPaintBatchToOthers(TArray<uint8>, int32) must be a reflected capture spec, not paint_calls_observed_without_reflected_spec");
-    Assert(bridge.Contains("hooked_packed_paint_converter", StringComparison.Ordinal) &&
-           bridge.Contains("packed_paint_batch_decode", StringComparison.Ordinal) &&
-           bridge.Contains("recorded_strokes_capture_component_history", StringComparison.Ordinal) &&
-           bridge.Contains("recorded_strokes_baseline_component_history", StringComparison.Ordinal) &&
-           bridge.Contains("RuntimePaintable_RecordedStrokes", StringComparison.Ordinal),
-        "the game's compact->full stroke converter must be captured, with the component recorded queue as the exact fallback");
-    Assert(bridge.Contains("recorded_strokes_capture_stroke(\n                    stroke, \"packed_paint_batch_decode\", true)", StringComparison.Ordinal) ||
-           bridge.Contains("packed_paint_batch_decode\", true", StringComparison.Ordinal),
-        "batch captures must dedupe against app PaintAtUVWithBrush captures without suppressing the app route");
-    Assert(bridge.Contains("packed_batch_decode_hook_unavailable", StringComparison.Ordinal) &&
-           bridge.Contains("packed_batch_observed_but_no_decoded_strokes", StringComparison.Ordinal) &&
-           bridge.Contains("captured_packed_paint_batches", StringComparison.Ordinal) &&
-           bridge.Contains("decoded_packed_strokes", StringComparison.Ordinal) &&
-           bridge.Contains("packed_batch_mode", StringComparison.Ordinal),
-        "zero-count diagnostics must distinguish an unavailable decode hook from a batch that decoded zero strokes");
-    Assert(bridge.Contains("g_recorded_strokes_packed_hook_active", StringComparison.Ordinal) &&
-           bridge.Contains("g_recorded_strokes_global_hook_active", StringComparison.Ordinal) &&
-           bridge.Contains("global_process_event_hook_attempted", StringComparison.Ordinal) &&
-           bridge.Contains("global_process_event_hook_installed_targets", StringComparison.Ordinal) &&
-           bridge.Contains("hook_route", StringComparison.Ordinal),
-        "Stop must report the hook route that was active during the take instead of the post-uninstall false state");
-    Assert(transfer.Contains("CapturedPackedPaintBatches", StringComparison.Ordinal) &&
-           transfer.Contains("DecodedPackedStrokes", StringComparison.Ordinal) &&
-           transfer.Contains("PackedConverterRoute", StringComparison.Ordinal) &&
-           recording.Contains("NativeSource", StringComparison.Ordinal),
-        "the host status record must carry decoded packed counts and the converter route");
-    Assert(recording.Contains("stroke_has_uv", StringComparison.Ordinal) &&
-           recording.Contains("interpolate_triangle_uv", StringComparison.Ordinal) &&
-           recording.Contains("SkeletalTriangleBarycentric", StringComparison.Ordinal) &&
-           recording.Contains("ReplicationSourceId", StringComparison.Ordinal),
-        "the stroke archive must keep the converter's skeletal anchor geometry so replay can rebuild UV coverage");
-}
-
-static void WebUiExposesPaintStrokeRecording()
-{
-    var root = FindRepositoryRoot();
-    var markup = ReadRepositoryText(Path.Combine(
-        root, "src", "csharp", "MecchaCamouflage.WebHost", "web", "index.html"));
-    var app = ReadRepositoryText(Path.Combine(
-        root, "src", "csharp", "MecchaCamouflage.WebHost", "web", "app.js"));
-    var form = ReadRepositoryText(Path.Combine(
-        root, "src", "csharp", "MecchaCamouflage.WebHost", "MainForm.cs"));
-
-    Assert(markup.Contains("data-paint-recording-command=\"start\"", StringComparison.Ordinal) &&
-           markup.Contains("data-paint-recording-command=\"stop\"", StringComparison.Ordinal) &&
-           markup.Contains("data-paint-recording-command=\"clear\"", StringComparison.Ordinal) &&
-           markup.Contains("id=\"image-record-status\"", StringComparison.Ordinal) &&
-           markup.Contains("data-i18n=\"recording.title\"", StringComparison.Ordinal),
-        "the Image tab must expose Record, Stop Recording, Clear, and a stroke-count status");
-    Assert(app.Contains("function runPaintRecordingCommand", StringComparison.Ordinal) &&
-           app.Contains("send(\"startPaintRecording\"", StringComparison.Ordinal) &&
-           app.Contains("send(\"stopPaintRecording\"", StringComparison.Ordinal) &&
-           app.Contains("send(\"clearPaintRecording\"", StringComparison.Ordinal) &&
-           app.Contains("send(\"paintRecordingStatus\"", StringComparison.Ordinal) &&
-           app.Contains("function refreshPaintRecordingStatus", StringComparison.Ordinal) &&
-           app.Contains("recording.active", StringComparison.Ordinal) &&
-           app.Contains("capturedPaintAtWorldPosition", StringComparison.Ordinal) &&
-           app.Contains("zeroCountReason", StringComparison.Ordinal) &&
-           app.Contains("discoverySummary", StringComparison.Ordinal),
-        "the web UI must start/stop/clear recording, poll the live stroke count, and show per-source/zero-count diagnostics");
-    Assert(form.Contains("case \"startPaintRecording\"", StringComparison.Ordinal) &&
-           form.Contains("case \"stopPaintRecording\"", StringComparison.Ordinal) &&
-           form.Contains("case \"clearPaintRecording\"", StringComparison.Ordinal) &&
-           form.Contains("case \"paintRecordingStatus\"", StringComparison.Ordinal) &&
-           form.Contains("StopStrokeRecordingAsync", StringComparison.Ordinal) &&
-           form.Contains("RecordingStatusPayload", StringComparison.Ordinal),
-        "the host must dispatch all recording commands and report status");
-    Assert(markup.Contains("data-reuse-paint-command=\"start\"", StringComparison.Ordinal) &&
-           markup.Contains("data-reuse-paint-command=\"stop\"", StringComparison.Ordinal) &&
-           markup.Contains("data-reuse-paint-command=\"preview\"", StringComparison.Ordinal) &&
-           markup.Contains("data-reuse-paint-command=\"stopPreview\"", StringComparison.Ordinal) &&
-           app.Contains("start.disabled = !hasPath || running", StringComparison.Ordinal) &&
-           app.Contains("preview.disabled = !hasPath || running", StringComparison.Ordinal),
-        "the existing Reuse Paint Start/Stop/Preview/Stop Preview and path enablement must not regress");
-    Assert(!markup.Contains("data-reuse-paint-strategy", StringComparison.Ordinal) &&
-           !app.Contains("reusePaintStrategy", StringComparison.Ordinal) &&
-           markup.Contains("id=\"image-archive-status\"", StringComparison.Ordinal) &&
-           form.Contains("case \"inspectPaintExport\"", StringComparison.Ordinal) &&
-           form.Contains("InspectPaintExportAsync", StringComparison.Ordinal),
-        "the UI must replace the three paint strategies with a recorded-stroke status");
-}
-
-static void PaintStrokeRecordingStringsExistInEveryLocale()
-{
-    var catalog = LocalizationCatalog.Load();
-    var keys = new[]
-    {
-        "recording.title", "recording.idle", "recording.active", "recording.stopped",
-        "button.record.stop", "button.record.clear",
-        "toast.recording.started", "toast.recording.stopped", "toast.recording.cleared",
-        "archive.status.reading", "archive.status.strokes", "archive.status.textureOnly"
-    };
-    foreach (var locale in LocalizationCatalog.SupportedLocales)
-    {
-        Assert(string.Equals(catalog.Text(locale.Code, "reuse.strategy.adaptive"), "reuse.strategy.adaptive", StringComparison.Ordinal) &&
-               string.Equals(catalog.Text(locale.Code, "reuse.strategy.contour"), "reuse.strategy.contour", StringComparison.Ordinal) &&
-               string.Equals(catalog.Text(locale.Code, "reuse.strategy.dominant"), "reuse.strategy.dominant", StringComparison.Ordinal),
-            $"{locale.Code} must not retain the removed Reuse Paint strategy strings");
-        foreach (var key in keys)
-        {
-            Assert(!string.Equals(catalog.Text(locale.Code, key), key, StringComparison.Ordinal),
-                $"{locale.Code} must translate {key}");
-        }
-    }
-}
-
-static void ReusePaintRequestsDirectUvReplay()
-{
-    var root = FindRepositoryRoot();
-    var host = ReadRepositoryText(Path.Combine(
-        root, "src", "csharp", "MecchaCamouflage.Controller", "HostSession.cs"));
-    var form = ReadRepositoryText(Path.Combine(
-        root, "src", "csharp", "MecchaCamouflage.WebHost", "MainForm.cs"));
-    var index = ReadRepositoryText(Path.Combine(
-        root, "src", "csharp", "MecchaCamouflage.WebHost", "web", "index.html"));
-    var app = ReadRepositoryText(Path.Combine(
-        root, "src", "csharp", "MecchaCamouflage.WebHost", "web", "app.js"));
-
-    var startMethod = host.IndexOf(
-        "public async Task<PaintTextureReuseResult> StartReusePaintAsync",
-        StringComparison.Ordinal);
-    var inspectMethod = host.IndexOf(
-        "public Task<PaintTextureInspectResult> InspectPaintExportAsync",
-        StringComparison.Ordinal);
-    var stopPreviewMethod = host.IndexOf(
-        "public async Task<HostCommandResult> StopReusePaintPreviewAsync",
-        StringComparison.Ordinal);
-    Assert(startMethod >= 0 && inspectMethod > startMethod && stopPreviewMethod > inspectMethod,
-        "HostSession must expose Reuse Paint start, archive inspection, and stop-preview");
-    var start = host[startMethod..inspectMethod];
-    Assert(start.Contains("TryPreparePaintTextureSource", StringComparison.Ordinal) &&
-           start.Contains("ReplayRecordedStrokesAsync(", StringComparison.Ordinal) &&
-           !start.Contains("ReplayPaintTextureAsync(", StringComparison.Ordinal),
-        "Reuse Paint Start must replay the recorded strokes and must not use a texture replay strategy");
-    Assert(start.Contains("archive_has_no_strokes", StringComparison.Ordinal) &&
-           start.Contains("Use Preview", StringComparison.Ordinal),
-        "texture-only archives must direct the user to Preview instead of inventing strokes");
-    Assert(!host.Contains("PaintReplayStrategy", StringComparison.Ordinal) &&
-           !host.Contains("replay_strategy", StringComparison.Ordinal),
-        "the C# host must not expose Adaptive/Contour/Base+Detail strategies");
-
-    var previewStart = host.IndexOf(
-        "public async Task<PaintTextureImportResult> PreviewPaintTextureAsync",
-        StringComparison.Ordinal);
-    var previewEnd = host.IndexOf(
-        "private async Task<PaintTextureImportResult> ImportPaintTextureInternalAsync",
-        previewStart,
-        StringComparison.Ordinal);
-    Assert(previewStart >= 0 && previewEnd > previewStart,
-        "HostSession must expose a separate Reuse Paint preview method");
-    var preview = host[previewStart..previewEnd];
-    Assert(preview.Contains("preservePreviewSnapshot: true", StringComparison.Ordinal) &&
-           preview.Contains("activePreviewKind = PaintKind.Reuse", StringComparison.Ordinal),
-        "Reuse Paint Preview must import locally while preserving the pre-preview snapshot");
-    Assert(host.Contains("preview_only = preservePreviewSnapshot", StringComparison.Ordinal),
-        "the local import payload must request native preview snapshot preservation");
-
-    Assert(form.Contains("session.StartReusePaintAsync(manifestPath)", StringComparison.Ordinal) &&
-           form.Contains("session.PreviewPaintTextureAsync(manifestPath)", StringComparison.Ordinal) &&
-           form.Contains("session.StopReusePaintPreviewAsync()", StringComparison.Ordinal) &&
-           form.Contains("session.StopPaintAsync()", StringComparison.Ordinal),
-        "the Reuse Paint commands must invoke start, stop, preview, and stop-preview handlers");
-    Assert(form.Contains("TryReadPaintExportPath", StringComparison.Ordinal) &&
-           form.Contains("PaintTextureArchive.Extension", StringComparison.Ordinal) &&
-           form.Contains("\".json\"", StringComparison.Ordinal),
-        "the Reuse Paint commands must accept existing .mcpaint and legacy .json paths");
-    Assert(form.Contains("case \"inspectPaintExport\"", StringComparison.Ordinal) &&
-           form.Contains("InspectPaintExportAsync", StringComparison.Ordinal) &&
-           form.Contains("hasRecordedStrokes", StringComparison.Ordinal),
-        "the host must expose the archive stroke status without applying paint");
-    Assert(index.Contains("data-reuse-paint-command=\"start\"", StringComparison.Ordinal) &&
-           index.Contains("data-reuse-paint-command=\"stop\"", StringComparison.Ordinal) &&
-           index.Contains("data-reuse-paint-command=\"preview\"", StringComparison.Ordinal) &&
-           index.Contains("data-reuse-paint-command=\"stopPreview\"", StringComparison.Ordinal) &&
-           index.Contains("id=\"image-archive-status\"", StringComparison.Ordinal) &&
-           !index.Contains("data-reuse-paint-strategy", StringComparison.Ordinal) &&
-           !index.Contains("id=\"image-reuse-paint\"", StringComparison.Ordinal),
-        "the web UI must keep the four Reuse Paint actions with a status line and no strategy selector");
-    Assert(app.Contains("function renderReusePaintControls()", StringComparison.Ordinal) &&
-           app.Contains("reusePaintStart", StringComparison.Ordinal) &&
-           app.Contains("reusePaintPreview", StringComparison.Ordinal) &&
-           app.Contains("reusePaintStopPreview", StringComparison.Ordinal) &&
-           app.Contains("toast.image.export.replaying", StringComparison.Ordinal) &&
-           app.Contains("toast.image.export.reused", StringComparison.Ordinal) &&
-           app.Contains("toast.image.export.previewed", StringComparison.Ordinal),
-        "the web UI must enable the four Reuse Paint actions and show progress and completion toasts");
-    Assert(!app.Contains("reusePaintStrategy", StringComparison.Ordinal) &&
-           !app.Contains("reuse.strategy.", StringComparison.Ordinal) &&
-           app.Contains("inspectPaintExport", StringComparison.Ordinal) &&
-           app.Contains("archive.status.strokes", StringComparison.Ordinal) &&
-           app.Contains("archive.status.textureOnly", StringComparison.Ordinal),
-        "the web UI must show recorded-stroke status and must not expose strategy controls");
 }
 
 static string FindRepositoryRoot()

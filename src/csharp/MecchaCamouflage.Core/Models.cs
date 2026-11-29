@@ -195,6 +195,9 @@ public sealed class ImagePaintSettings
     public bool WrapFaces { get; set; }
     public bool MirrorFrontBack { get; set; }
     public double BrushSizeTexels { get; set; } = 5.0;
+    // A separate brush size for the front-panel head region. 0 means inherit
+    // BrushSizeTexels; any positive value is clamped to 1-20 texels.
+    public double FrontHeadBrushSizeTexels { get; set; } = 0.0;
     public double ColorCompressionTolerance { get; set; } = 0.0;
     public double Metallic { get; set; } = 0.0;
     public double Roughness { get; set; } = 1.0;
@@ -271,6 +274,8 @@ public sealed class ImagePaintSettings
             return false;
         }
         if (!double.IsFinite(BrushSizeTexels) || BrushSizeTexels is < 1.0 or > 10.0 ||
+            !double.IsFinite(FrontHeadBrushSizeTexels) ||
+            (FrontHeadBrushSizeTexels != 0.0 && FrontHeadBrushSizeTexels is < 1.0 or > 20.0) ||
             !double.IsFinite(ColorCompressionTolerance) || ColorCompressionTolerance is < 0.0 or > 10.0 ||
             !double.IsFinite(Metallic) || !double.IsFinite(Roughness) || !double.IsFinite(Emissive) ||
             !double.IsFinite(FillMetallic) || !double.IsFinite(FillRoughness) || !double.IsFinite(FillEmissive) ||
@@ -298,6 +303,9 @@ public sealed class ImagePaintSettings
         BackRegionMode = BackRegionMode is "skip" ? "skip" : "fill";
         LeftRegionMode = LeftRegionMode is "skip" ? "skip" : "fill";
         BrushSizeTexels = Math.Clamp(BrushSizeTexels, 1.0, 10.0);
+        FrontHeadBrushSizeTexels = double.IsFinite(FrontHeadBrushSizeTexels) && FrontHeadBrushSizeTexels > 0.0
+            ? Math.Clamp(FrontHeadBrushSizeTexels, 1.0, 20.0)
+            : 0.0;
         ColorCompressionTolerance = Math.Clamp(ColorCompressionTolerance, 0.0, 10.0);
         Metallic = Math.Clamp(Metallic, 0.0, 1.0);
         Roughness = Math.Clamp(Roughness, 0.0, 1.0);

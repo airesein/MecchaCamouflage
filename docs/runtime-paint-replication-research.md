@@ -18,44 +18,14 @@ Emissive are written atomically through paint channel 7. Explicit Emissive
 writes prevent a previous glowing value from persisting in a newly painted
 surface.
 
-## Reuse Paint
+## Removed archive and stroke-replay surface
 
-Reuse Paint has separate Start, Stop, Preview, and Stop Preview controls.
-Start extracts the `.mcpaint` archive to a temporary directory and sends
-`replay_paint_texture` with the extracted `albedo.rgba` and `pbr.rgba` paths.
-The bridge reads those raw files synchronously before queueing the async job, so
-the temporary directory can be deleted as soon as the command returns. Raw
-texture replay never performs a local import and never displays the final
-texture up front: only the gradually submitted strokes appear. When no raw
-paths are supplied, the bridge retains the current-game-texture fallback for
-backward compatibility and internal use.
-
-Replay uses the same runtime mesh surface sample generation as Image Paint.
-The live mesh profile and RuntimePaintable triangle cache are sampled at 70%
-of the configured Image brush size, with a one-texel minimum. It does not use
-the 4-face image or the canonical atlas. Each mesh sample's UV indexes the saved
-raw albedo/PBR texture directly (no `v` flip) with edge-clamped bilinear
-sampling. Replay uses the raw albedo and PBR values also used by Preview and
-stamps them with a solid brush through `PaintAtUVWithBrush` on channel 7.
-The Reuse Paint strategy buttons choose how Start plans the strokes.
-
-- Adaptive tries wide tiles first and subdivides around color and material changes.
-- Contour fits disks based on the distance to the nearest albedo or material edge.
-- Base + Detail paints a dominant color and material first, then replays the
-  remaining fine coverage. The base is constrained to its tile and sampled UV
-  island. A fine stroke is omitted only if the base covers its full footprint
-  and the saved texture is uniform around that sample.
-
-Both alternative strategies fall back to Adaptive when they do not save any
-strokes. The response and application log report the strategy used and base
-stroke count. The response also reports `replay_strokes_merged`,
-`replay_detail_strokes`, and `replay_largest_brush_texels`.
-
-Preview locally imports the archive and preserves the pre-preview material
-snapshot through the existing Preview/Unpreview mechanism. Stop Preview restores
-that snapshot. The local import is never the production replication transport.
-Reuse Paint requires the same body and mesh/UV layout that produced the export,
-and its duration grows with the number of mesh surface samples.
+The user-facing Reuse Paint, Export Paint, and stroke recording/export surfaces
+have been removed, along with the `.mcpaint` archive, recorded-stroke replay,
+packed-batch capture/decode, and stroke interpolation code. Production Image
+Paint and normal Paint continue to submit dabs through `PaintAtUVWithBrush`.
+Image Paint Preview/Unpreview uses the internal local texture import snapshot
+helpers only; it is not a production replication transport.
 
 ## Queue telemetry and completion
 

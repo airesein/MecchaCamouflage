@@ -21,6 +21,7 @@ public sealed record ImagePaintOptions(
     double FillRoughness,
     double FillEmissive,
     double BrushSizeTexels,
+    double FrontHeadBrushSizeTexels,
     double ColorCompressionTolerance,
     double Metallic,
     double Roughness,
@@ -74,6 +75,7 @@ public static class BridgePayloadBuilder
             paintSource["image_paint_fill_roughness"] = image.FillRoughness;
             paintSource["image_paint_fill_emissive"] = image.FillEmissive;
             paintSource["image_paint_brush_size_texels"] = image.BrushSizeTexels;
+            paintSource["image_paint_front_head_brush_size_texels"] = image.FrontHeadBrushSizeTexels;
             paintSource["image_paint_color_compression_tolerance"] = image.ColorCompressionTolerance;
             paintSource["image_paint_metallic"] = image.Metallic;
             paintSource["image_paint_roughness"] = image.Roughness;

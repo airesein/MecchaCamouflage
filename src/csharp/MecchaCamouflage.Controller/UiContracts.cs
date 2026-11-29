@@ -84,6 +84,7 @@ public sealed record ImageSnapshot(
     string AlphaMode,
     string Placement,
     double BrushSizeTexels,
+    double FrontHeadBrushSizeTexels,
     double ColorCompressionTolerance,
     double Metallic,
     double Roughness,

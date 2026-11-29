@@ -265,7 +265,6 @@ function renderRuntime(snapshot) {
   text("version", snapshot.version);
   renderLogs(runtime);
   renderManualPaintControls();
-  renderReusePaintControls();
 }
 
 function renderManualPaintControls() {
@@ -1185,6 +1184,7 @@ function newImageEditor() {
     fillRoughness: 0,
     fillEmissive: 0,
     brushSizeTexels: 5,
+    frontHeadBrushSizeTexels: 0,
     colorCompressionTolerance: 0,
     metallic: 0,
     roughness: 1,
@@ -1219,6 +1219,7 @@ function snapshotImageEditor(editor) {
     fillRoughness: editor.fillRoughness,
     fillEmissive: editor.fillEmissive,
     brushSizeTexels: editor.brushSizeTexels,
+    frontHeadBrushSizeTexels: editor.frontHeadBrushSizeTexels,
     colorCompressionTolerance: editor.colorCompressionTolerance,
     metallic: editor.metallic,
     roughness: editor.roughness,
@@ -1276,31 +1277,13 @@ function initializeImageEditor() {
   });
   byId("image-preset-load").addEventListener("click", () => loadImagePreset().catch(error => showError(error.message || String(error))));
   byId("image-preset-save").addEventListener("click", () => saveImagePreset().catch(error => showError(error.message || String(error))));
-  byId("image-export-paint").addEventListener("click", () => exportCurrentPaint().catch(error => showError(error.message || String(error))));
-  for (const button of document.querySelectorAll("[data-reuse-paint-command]")) {
-    button.addEventListener("click", () => runReusePaintCommand(button.dataset.reusePaintCommand)
-      .catch(error => showError(error.message || String(error))));
-  }
-  for (const button of document.querySelectorAll("[data-paint-recording-command]")) {
-    button.addEventListener("click", () => runPaintRecordingCommand(button.dataset.paintRecordingCommand)
-      .catch(error => showError(error.message || String(error))));
-  }
-  const exportPath = byId("image-export-path");
-  exportPath.addEventListener("input", () => {
-    renderReusePaintControls();
-    schedulePaintArchiveStatusRefresh();
-  });
-  exportPath.addEventListener("change", () => {
-    renderReusePaintControls();
-    refreshPaintArchiveStatus().catch(() => {});
-  });
-  refreshPaintExports().catch(() => {});
   input.addEventListener("change", event => {
     const files = Array.from(event.target.files || []);
     event.target.value = "";
     if (files.length > 0) loadImageLayers(files).catch(error => showError(error.message || String(error)));
   });
   bindImageRangePair("image-brush-size", "image-brush-size-number", "brushSizeTexels");
+  bindImageRangePair("image-front-head-brush-size", "image-front-head-brush-size-number", "frontHeadBrushSizeTexels");
   bindImageRangePair("image-color-compression-tolerance", "image-color-compression-tolerance-number", "colorCompressionTolerance");
   bindImageRangePair("image-metallic", "image-metallic-number", "metallic");
   bindImageRangePair("image-roughness", "image-roughness-number", "roughness");
@@ -2248,6 +2231,7 @@ function renderImageEditor() {
     byId(id).classList.toggle("active", active);
   }
   setNumberPair("image-brush-size", "image-brush-size-number", imageEditor.brushSizeTexels);
+  setNumberPair("image-front-head-brush-size", "image-front-head-brush-size-number", imageEditor.frontHeadBrushSizeTexels);
   setNumberPair("image-color-compression-tolerance", "image-color-compression-tolerance-number", imageEditor.colorCompressionTolerance);
   setNumberPair("image-metallic", "image-metallic-number", imageEditor.metallic);
   setNumberPair("image-roughness", "image-roughness-number", imageEditor.roughness);
@@ -2266,7 +2250,6 @@ function renderImageEditor() {
   renderImageFill(imageEditor, editable);
   byId("image-drop-zone").classList.toggle("readonly", !editable);
   renderImageLayerList();
-  renderReusePaintControls();
 }
 
 function renderImageLayerList() {
@@ -2379,6 +2362,7 @@ function buildImageDesign() {
     fillRoughness: imageEditor.fillRoughness,
     fillEmissive: imageEditor.fillEmissive,
     brushSizeTexels: imageEditor.brushSizeTexels,
+    frontHeadBrushSizeTexels: imageEditor.frontHeadBrushSizeTexels,
     colorCompressionTolerance: imageEditor.colorCompressionTolerance,
     metallic: imageEditor.metallic,
     roughness: imageEditor.roughness,
@@ -2409,300 +2393,6 @@ async function saveImagePreset() {
   const result = await send("saveImagePreset", staged);
   if (!result?.success) throw new Error(result?.message || "The preset could not be saved.");
   if (!result.cancelled) toast(i18n("toast.image.preset.saved"));
-}
-
-let lastPaintExportManifest = "";
-let reusePaintStartPending = false;
-let reusePaintPreviewPending = false;
-let reusePaintStopPending = false;
-let reusePaintStopPreviewPending = false;
-let paintArchiveStatus = { path: "", loading: false, success: false, message: "", textureSize: 0, strokeCount: 0, hasRecordedStrokes: false };
-let paintArchiveStatusTimer = null;
-let paintArchiveStatusRequest = 0;
-let paintRecording = { active: false, strokeCount: 0, source: "", dropped: 0, recordingSource: "", capturedPaintAtUVWithBrush: 0, capturedPaintAtScreenPosition: 0 };
-let paintRecordingPending = false;
-let paintRecordingPollTimer = null;
-let paintRecordingPollInFlight = false;
-
-function reusePaintPath() {
-  return (byId("image-export-path")?.value || "").trim();
-}
-
-function paintArchiveStatusLabel() {
-  if (!reusePaintPath()) return "";
-  if (paintArchiveStatus.loading) return i18n("archive.status.reading");
-  if (!paintArchiveStatus.success) return paintArchiveStatus.message || "";
-  if (paintArchiveStatus.hasRecordedStrokes) {
-    return i18n("archive.status.strokes", paintArchiveStatus.strokeCount, paintArchiveStatus.textureSize);
-  }
-  return i18n("archive.status.textureOnly", paintArchiveStatus.textureSize);
-}
-
-function renderPaintArchiveStatus() {
-  const status = byId("image-archive-status");
-  if (!status) return;
-  const label = paintArchiveStatusLabel();
-  status.textContent = label;
-  status.classList.toggle("active", Boolean(paintArchiveStatus.hasRecordedStrokes));
-}
-
-async function refreshPaintArchiveStatus() {
-  const path = reusePaintPath();
-  const request = ++paintArchiveStatusRequest;
-  if (!path) {
-    paintArchiveStatus = { path: "", loading: false, success: false, message: "", textureSize: 0, strokeCount: 0, hasRecordedStrokes: false };
-    renderPaintArchiveStatus();
-    return;
-  }
-  paintArchiveStatus = { path, loading: true, success: false, message: "", textureSize: 0, strokeCount: 0, hasRecordedStrokes: false };
-  renderPaintArchiveStatus();
-  try {
-    const result = await send("inspectPaintExport", { manifestPath: path });
-    if (request !== paintArchiveStatusRequest || path !== reusePaintPath()) return;
-    paintArchiveStatus = {
-      path,
-      loading: false,
-      success: Boolean(result?.success),
-      message: result?.message || "",
-      textureSize: Number(result?.textureSize || 0),
-      strokeCount: Number(result?.strokeCount || 0),
-      hasRecordedStrokes: Boolean(result?.hasRecordedStrokes)
-    };
-  } catch (error) {
-    if (request !== paintArchiveStatusRequest || path !== reusePaintPath()) return;
-    paintArchiveStatus = { path, loading: false, success: false, message: error.message || String(error), textureSize: 0, strokeCount: 0, hasRecordedStrokes: false };
-  }
-  renderPaintArchiveStatus();
-}
-
-function schedulePaintArchiveStatusRefresh() {
-  if (paintArchiveStatusTimer !== null) clearTimeout(paintArchiveStatusTimer);
-  paintArchiveStatusTimer = setTimeout(() => {
-    paintArchiveStatusTimer = null;
-    refreshPaintArchiveStatus().catch(() => {});
-  }, 350);
-}
-
-function paintRecordingStatusLabel() {
-  if (paintRecording.active) {
-    return i18n("recording.active", paintRecording.strokeCount);
-  }
-  if (paintRecording.strokeCount > 0) {
-    return i18n("recording.stopped", paintRecording.strokeCount);
-  }
-  return i18n("recording.idle");
-}
-
-function applyPaintRecordingStatus(result) {
-  if (!result) return;
-  paintRecording = {
-    active: Boolean(result.active),
-    strokeCount: Number(result.strokeCount || 0),
-    source: result.strokeSource || "",
-    dropped: Number(result.dropped || 0),
-    recordingSource: result.recordingSource || "",
-    capturedPaintAtUVWithBrush: Number(result.capturedPaintAtUVWithBrush || 0),
-    capturedPaintAtScreenPosition: Number(result.capturedPaintAtScreenPosition || 0),
-    capturedPaintAtWorldPosition: Number(result.capturedPaintAtWorldPosition || 0),
-    capturedPaintAtUV: Number(result.capturedPaintAtUV || 0),
-    capturedStrokeBatches: Number(result.capturedStrokeBatches || 0),
-    capturedServerStrokeBatches: Number(result.capturedServerStrokeBatches || 0),
-    capturedNativeStrokes: Number(result.capturedNativeStrokes || 0),
-    capturedRecordedQueueStrokes: Number(result.capturedRecordedQueueStrokes || 0),
-    capturedPackedPaintBatches: Number(result.capturedPackedPaintBatches || 0),
-    decodedPackedStrokes: Number(result.decodedPackedStrokes || 0),
-    packedDuplicateStrokes: Number(result.packedDuplicateStrokes || 0),
-    packedBatchMode: Number(result.packedBatchMode || 0),
-    packedBatchBytes: Number(result.packedBatchBytes || 0),
-    packedConverterHook: Boolean(result.packedConverterHook),
-    packedConverterRoute: result.packedConverterRoute || "",
-    packedConverterFailure: result.packedConverterFailure || "",
-    hookRoute: result.hookRoute || "",
-    paintEventsObserved: Number(result.paintEventsObserved || 0),
-    paintEventsCaptured: Number(result.paintEventsCaptured || 0),
-    paintEventsIgnoredReceiver: Number(result.paintEventsIgnoredReceiver || 0),
-    paintEventsLayoutUnavailable: Number(result.paintEventsLayoutUnavailable || 0),
-    globalProcessEventHook: Boolean(result.globalProcessEventHook),
-    zeroCountReason: result.zeroCountReason || "",
-    discoveryPaintCalls: Number(result.discoveryPaintCalls || 0),
-    discoverySummary: result.discoverySummary || ""
-  };
-  renderReusePaintControls();
-  updatePaintRecordingPoll();
-}
-
-function updatePaintRecordingPoll() {
-  if (paintRecording.active && paintRecordingPollTimer === null) {
-    paintRecordingPollTimer = setInterval(() => {
-      refreshPaintRecordingStatus().catch(() => {});
-    }, 1000);
-  } else if (!paintRecording.active && paintRecordingPollTimer !== null) {
-    clearInterval(paintRecordingPollTimer);
-    paintRecordingPollTimer = null;
-  }
-}
-
-async function refreshPaintRecordingStatus() {
-  if (paintRecordingPollInFlight) return;
-  paintRecordingPollInFlight = true;
-  try {
-    const result = await send("paintRecordingStatus");
-    if (result?.success) applyPaintRecordingStatus(result);
-  } finally {
-    paintRecordingPollInFlight = false;
-  }
-}
-
-async function runPaintRecordingCommand(command) {
-  if (paintRecordingPending) return;
-  paintRecordingPending = true;
-  renderReusePaintControls();
-  try {
-    if (command === "clear") {
-      const result = await send("clearPaintRecording", {}, 30000);
-      if (!result?.success) throw new Error(result?.message || "Recorded strokes could not be cleared.");
-      applyPaintRecordingStatus(result);
-      toast(i18n("toast.recording.cleared"));
-      return;
-    }
-    if (command === "stop") {
-      const result = await send("stopPaintRecording", {}, 120000);
-      if (!result?.success) throw new Error(result?.message || "Stroke recording could not be stopped.");
-      applyPaintRecordingStatus(result);
-      toast(i18n("toast.recording.stopped", result.strokeCount || 0));
-      return;
-    }
-    const result = await send("startPaintRecording", {}, 120000);
-    if (!result?.success) throw new Error(result?.message || "Stroke recording could not be started.");
-    applyPaintRecordingStatus(result);
-    toast(i18n("toast.recording.started"));
-  } finally {
-    paintRecordingPending = false;
-    renderReusePaintControls();
-  }
-}
-
-function renderReusePaintControls() {
-  const runtime = liveSnapshot?.runtime;
-  const running = Boolean(runtime?.paintRunning);
-  const activePaintKind = runtime?.activePaintKind || "";
-  const activePreviewKind = runtime?.activePreviewKind || "";
-  const hasPath = reusePaintPath().length > 0;
-  renderPaintArchiveStatus();
-  const start = byId("image-reuse-start");
-  if (start) start.disabled = !hasPath || running || reusePaintStartPending || reusePaintPreviewPending;
-  const stop = byId("image-reuse-stop");
-  if (stop) stop.disabled = !running || activePaintKind !== "reuse" || reusePaintStopPending;
-  const preview = byId("image-reuse-preview");
-  if (preview) preview.disabled = !hasPath || running || reusePaintPreviewPending || reusePaintStartPending;
-  const stopPreview = byId("image-reuse-stop-preview");
-  if (stopPreview) stopPreview.disabled = running || activePreviewKind !== "reuse" || reusePaintStopPreviewPending || reusePaintStartPending;
-
-  const recordStart = byId("image-record-start");
-  if (recordStart) recordStart.disabled = running || paintRecordingPending || paintRecording.active;
-  const recordStop = byId("image-record-stop");
-  if (recordStop) recordStop.disabled = running || paintRecordingPending || !paintRecording.active;
-  const recordClear = byId("image-record-clear");
-  if (recordClear) recordClear.disabled = running || paintRecordingPending || (!paintRecording.active && paintRecording.strokeCount === 0);
-  const recordStatus = byId("image-record-status");
-  if (recordStatus) {
-    recordStatus.textContent = paintRecordingStatusLabel();
-    const capture = [paintRecording.recordingSource, paintRecording.source].filter(Boolean).join(" | ");
-    const counts = `uv_with_brush=${paintRecording.capturedPaintAtUVWithBrush} screen_position=${paintRecording.capturedPaintAtScreenPosition} world_position=${paintRecording.capturedPaintAtWorldPosition} uv=${paintRecording.capturedPaintAtUV} batches=${paintRecording.capturedStrokeBatches} server_batches=${paintRecording.capturedServerStrokeBatches} packed_batches=${paintRecording.capturedPackedPaintBatches} decoded_packed=${paintRecording.decodedPackedStrokes} packed_mode=${paintRecording.packedBatchMode} native=${paintRecording.capturedNativeStrokes} queue=${paintRecording.capturedRecordedQueueStrokes} events=${paintRecording.paintEventsObserved}/${paintRecording.paintEventsCaptured} ignored_receiver=${paintRecording.paintEventsIgnoredReceiver} layout_unavailable=${paintRecording.paintEventsLayoutUnavailable} global_hook=${paintRecording.globalProcessEventHook} hook_route=${paintRecording.hookRoute} packed_route=${paintRecording.packedConverterRoute}${paintRecording.zeroCountReason ? ` zero_reason=${paintRecording.zeroCountReason}` : ""}${paintRecording.discoverySummary ? ` discovered=${paintRecording.discoverySummary}` : ""}`;
-    recordStatus.title = capture ? `${capture} | ${counts}` : counts;
-    recordStatus.classList.toggle("active", paintRecording.active);
-  }
-}
-
-async function exportCurrentPaint() {
-  const result = await send("exportCurrentPaint", {}, 180000);
-  if (!result?.success) throw new Error(result?.message || "The current paint could not be exported.");
-  lastPaintExportManifest = result.manifestPath || "";
-  setValue("image-export-path", result.manifestPath || result.directory || "");
-  const savedPath = reusePaintPath();
-  paintArchiveStatus = {
-    path: savedPath,
-    loading: false,
-    success: Boolean(savedPath) && Number(result.strokeCount || 0) >= 0,
-    message: "",
-    textureSize: Number(result.textureSize || 0),
-    strokeCount: Number(result.strokeCount || 0),
-    hasRecordedStrokes: Number(result.strokeCount || 0) > 0
-  };
-  renderReusePaintControls();
-  toast(i18n("toast.image.export.saved"));
-}
-
-async function runReusePaintCommand(command) {
-  const manifestPath = reusePaintPath();
-  if (command === "stop") {
-    if (reusePaintStopPending) return;
-    reusePaintStopPending = true;
-    renderReusePaintControls();
-    try {
-      const result = await send("reusePaintStop", {}, 30000);
-      if (!result?.success) throw new Error(result?.message || "Reuse Paint could not be stopped.");
-      toast(i18n("toast.image.export.stopped"));
-    } finally {
-      reusePaintStopPending = false;
-      renderReusePaintControls();
-    }
-    return;
-  }
-  if (command === "stopPreview") {
-    if (reusePaintStopPreviewPending) return;
-    reusePaintStopPreviewPending = true;
-    renderReusePaintControls();
-    try {
-      const result = await send("reusePaintStopPreview", {}, 120000);
-      if (!result?.success) throw new Error(result?.message || "The preview could not be restored.");
-      toast(i18n("toast.image.export.preview.stopped"));
-    } finally {
-      reusePaintStopPreviewPending = false;
-      renderReusePaintControls();
-    }
-    return;
-  }
-  if (!manifestPath) throw new Error(i18n("error.image.export.none"));
-  if (command === "start") {
-    if (reusePaintStartPending) return;
-    reusePaintStartPending = true;
-    renderReusePaintControls();
-    toast(i18n("toast.image.export.replaying"));
-    try {
-      const result = await send("reusePaintStart", { manifestPath }, 3600000);
-      if (!result?.success) throw new Error(result?.message || "The saved paint could not be replayed.");
-      lastPaintExportManifest = manifestPath;
-      toast(i18n("toast.image.export.reused"));
-    } finally {
-      reusePaintStartPending = false;
-      renderReusePaintControls();
-    }
-    return;
-  }
-  if (command === "preview") {
-    if (reusePaintPreviewPending) return;
-    reusePaintPreviewPending = true;
-    renderReusePaintControls();
-    try {
-      const result = await send("reusePaintPreview", { manifestPath }, 120000);
-      if (!result?.success) throw new Error(result?.message || "The saved paint preview could not be applied.");
-      lastPaintExportManifest = manifestPath;
-      toast(i18n("toast.image.export.previewed"));
-    } finally {
-      reusePaintPreviewPending = false;
-      renderReusePaintControls();
-    }
-  }
-}
-
-async function refreshPaintExports() {
-  const result = await send("listPaintExports");
-  if (!result?.success || !result.latest) return;
-  lastPaintExportManifest = result.latest.manifestPath || "";
-  setValue("image-export-path", result.latest.manifestPath || result.latest.directory || "");
-  renderReusePaintControls();
-  refreshPaintArchiveStatus().catch(() => {});
 }
 
 async function stageImageDesignAsset(transferId, asset, data) {
@@ -2769,6 +2459,7 @@ async function hydrateImageEditor(design, transferId, draft) {
   const legacyWrapAtlasSeam = Boolean(design?.wrapFaces);
   const legacyMirrorFrontBack = Boolean(design?.mirrorFrontBack);
   next.brushSizeTexels = clamp(Number(design?.brushSizeTexels ?? 5), 1, 10);
+  next.frontHeadBrushSizeTexels = clamp(Number(design?.frontHeadBrushSizeTexels ?? 0), 0, 20);
   next.colorCompressionTolerance = clamp(Number(design?.colorCompressionTolerance ?? 0), 0, 10);
   next.metallic = clamp(Number(design?.metallic ?? 0), 0, 1);
   next.roughness = clamp(Number(design?.roughness ?? 1), 0, 1);
