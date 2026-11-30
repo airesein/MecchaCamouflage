@@ -51,7 +51,8 @@ public sealed class HostSession
         "app.imageStartHotkey",
         "app.imagePreviewHotkey",
         "app.imageUnpreviewHotkey",
-        "app.imageStopHotkey"
+        "app.imageStopHotkey",
+        "app.imagePresetFolder"
     ];
 
     private enum PaintCancelState
@@ -703,6 +704,7 @@ public sealed class HostSession
                 next.ImagePreviewHotkey = defaults.ImagePreviewHotkey;
                 next.ImageUnPreviewHotkey = defaults.ImageUnPreviewHotkey;
                 next.ImageStopHotkey = defaults.ImageStopHotkey;
+                next.ImagePresetFolder = defaults.ImagePresetFolder;
                 break;
             default:
                 return new HostCommandResult(false, $"Unknown section: {section}");
@@ -2239,8 +2241,8 @@ public sealed class HostSession
             VersionInfo.Current,
             Settings.Language,
             new RuntimeSnapshot(process, bridge, service, percent, progressSource, pass, passProgress, passEta, eta, elapsed, Log.Text, paintRunning, PaintKindSnapshotValue(currentPaintKind), PaintKindSnapshotValue(currentPreviewKind), progress is not null, DiagnosticsState.Snapshot(Paths)),
-            ToSnapshot(Settings),
-            ToSnapshot(defaults),
+            ToSnapshot(Settings, Paths.DefaultImagePresetsDirectory),
+            ToSnapshot(defaults, Paths.DefaultImagePresetsDirectory),
             BuildResetSnapshot(Settings, defaults),
             LocalizationCatalog.SupportedLocales.Select(locale => new LocaleSnapshot(locale.Code, locale.NativeName)).ToArray(),
             Localization.All);
@@ -2253,7 +2255,7 @@ public sealed class HostSession
         _ => ""
     };
 
-    private static SettingsSnapshot ToSnapshot(AppSettings settings)
+    private static SettingsSnapshot ToSnapshot(AppSettings settings, string defaultImagePresetFolder)
     {
         var paint = settings.Paint;
         return new SettingsSnapshot(
@@ -2283,7 +2285,9 @@ public sealed class HostSession
                 settings.ImageStartHotkey,
                 settings.ImagePreviewHotkey,
                 settings.ImageUnPreviewHotkey,
-                settings.ImageStopHotkey),
+                settings.ImageStopHotkey,
+                settings.ImagePresetFolder,
+                defaultImagePresetFolder),
             new ImageSnapshot(
                 settings.Image.Enabled,
                 settings.Image.Revision,
@@ -2329,7 +2333,8 @@ public sealed class HostSession
                        map["esp.hunterColor"],
             ["app"] = map["app.processName"] || map["app.alwaysOnTop"] || map["app.opacity"] || map["app.themeColor"] ||
                     map["app.startHotkey"] || map["app.previewHotkey"] || map["app.unpreviewHotkey"] || map["app.stopHotkey"] ||
-                    map["app.imageStartHotkey"] || map["app.imagePreviewHotkey"] || map["app.imageUnpreviewHotkey"] || map["app.imageStopHotkey"]
+                    map["app.imageStartHotkey"] || map["app.imagePreviewHotkey"] || map["app.imageUnpreviewHotkey"] || map["app.imageStopHotkey"] ||
+                    map["app.imagePresetFolder"]
         };
         return new ResetSnapshot(map, sections);
     }
@@ -2369,6 +2374,7 @@ public sealed class HostSession
         "app.imagePreviewHotkey" => left.ImagePreviewHotkey == right.ImagePreviewHotkey,
         "app.imageUnpreviewHotkey" => left.ImageUnPreviewHotkey == right.ImageUnPreviewHotkey,
         "app.imageStopHotkey" => left.ImageStopHotkey == right.ImageStopHotkey,
+        "app.imagePresetFolder" => left.ImagePresetFolder == right.ImagePresetFolder,
         _ => true
     };
 
@@ -2409,6 +2415,7 @@ public sealed class HostSession
             case "app.imagePreviewHotkey": settings.ImagePreviewHotkey = defaults.ImagePreviewHotkey; break;
             case "app.imageUnpreviewHotkey": settings.ImageUnPreviewHotkey = defaults.ImageUnPreviewHotkey; break;
             case "app.imageStopHotkey": settings.ImageStopHotkey = defaults.ImageStopHotkey; break;
+            case "app.imagePresetFolder": settings.ImagePresetFolder = defaults.ImagePresetFolder; break;
             default: throw new ArgumentException($"Unknown setting: {key}");
         }
     }
@@ -2467,6 +2474,7 @@ public sealed class HostSession
             case "app.imagePreviewHotkey": settings.ImagePreviewHotkey = HotkeySet.Normalize(value.GetString()); break;
             case "app.imageUnpreviewHotkey": settings.ImageUnPreviewHotkey = HotkeySet.Normalize(value.GetString()); break;
             case "app.imageStopHotkey": settings.ImageStopHotkey = HotkeySet.Normalize(value.GetString()); break;
+            case "app.imagePresetFolder": settings.ImagePresetFolder = value.GetString()?.Trim() ?? ""; break;
             default: throw new ArgumentException($"Unknown setting: {key}");
         }
     }

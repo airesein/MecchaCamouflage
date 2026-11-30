@@ -26,13 +26,28 @@ public sealed class SettingsStore
 
     public AppSettings Load()
     {
+        var globalLanguage = ReadGlobalLanguage();
         if (!File.Exists(paths.ConfigPath))
-            return Clamp(new AppSettings());
+        {
+            var empty = new AppSettings();
+            if (!string.IsNullOrWhiteSpace(globalLanguage))
+                empty.Language = globalLanguage;
+            empty = Clamp(empty);
+            MigrateGlobalLanguageIfMissing(globalLanguage, empty.Language);
+            return empty;
+        }
 
         var text = File.ReadAllText(paths.ConfigPath);
         var root = JsonNode.Parse(text)?.AsObject();
         if (root is null)
-            return Clamp(new AppSettings());
+        {
+            var empty = new AppSettings();
+            if (!string.IsNullOrWhiteSpace(globalLanguage))
+                empty.Language = globalLanguage;
+            empty = Clamp(empty);
+            MigrateGlobalLanguageIfMissing(globalLanguage, empty.Language);
+            return empty;
+        }
 
         var settings = new AppSettings();
         // A persisted config without a layout version predates versioned migration.
@@ -42,6 +57,8 @@ public sealed class SettingsStore
         settings.PanelWidth = ReadDouble(root, "panel_width", settings.PanelWidth);
         settings.PanelHeight = ReadDouble(root, "panel_height", settings.PanelHeight);
         settings.Language = ReadString(root, "language", settings.Language);
+        if (!string.IsNullOrWhiteSpace(globalLanguage))
+            settings.Language = globalLanguage;
         settings.GameProcessName = ReadString(root, "game_process_name", settings.GameProcessName);
         settings.AlwaysOnTop = ReadBool(root, "always_on_top", settings.AlwaysOnTop);
         settings.Opacity = ReadDouble(root, "opacity", settings.Opacity);
@@ -56,6 +73,7 @@ public sealed class SettingsStore
         settings.ImageUnPreviewHotkey = ReadString(root, "image_unpreview_hotkey", settings.ImageUnPreviewHotkey);
         settings.ImageStopHotkey = ReadString(root, "image_stop_hotkey", settings.ImageStopHotkey);
         settings.ActiveImageDesignId = ReadString(root, "active_image_design_id", settings.ActiveImageDesignId);
+        settings.ImagePresetFolder = ReadString(root, "image_preset_folder", settings.ImagePresetFolder);
         settings.LogRetentionDays = ReadInt(root, "log_retention_days", settings.LogRetentionDays);
         settings.Esp.Enabled = ReadBool(root, "esp_enabled", settings.Esp.Enabled);
         settings.Esp.TargetScope = NormalizeEspTargetScope(ReadString(root, "esp_target_scope", settings.Esp.TargetScope));
@@ -126,19 +144,61 @@ public sealed class SettingsStore
             paint.FillEmissive = paint.Emissive;
         }
 
-        return Clamp(settings);
+        settings = Clamp(settings);
+        MigrateGlobalLanguageIfMissing(globalLanguage, settings.Language);
+        return settings;
+    }
+
+    private void MigrateGlobalLanguageIfMissing(string globalLanguage, string language)
+    {
+        if (!string.IsNullOrWhiteSpace(globalLanguage) || string.IsNullOrWhiteSpace(language))
+            return;
+        try
+        {
+            Directory.CreateDirectory(paths.RootDirectory);
+            var json = JsonSerializer.Serialize(new { language }, Options);
+            WriteAtomic(paths.GlobalConfigPath, json + Environment.NewLine);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Startup language detection is still usable if the migration fails.
+        }
     }
 
     public void Save(AppSettings settings)
     {
         paths.EnsureBaseDirectories();
         var clamped = Clamp(settings);
+        var globalJson = JsonSerializer.Serialize(
+            new { language = clamped.Language },
+            Options);
+        WriteAtomic(paths.GlobalConfigPath, globalJson + Environment.NewLine);
         var json = JsonSerializer.Serialize(ToConfigDto(clamped), Options);
-        var tmp = paths.ConfigPath + ".tmp";
-        File.WriteAllText(tmp, json + Environment.NewLine);
-        if (File.Exists(paths.ConfigPath))
-            File.Delete(paths.ConfigPath);
-        File.Move(tmp, paths.ConfigPath);
+        WriteAtomic(paths.ConfigPath, json + Environment.NewLine);
+    }
+
+    private static void WriteAtomic(string path, string contents)
+    {
+        var temporary = path + ".tmp";
+        File.WriteAllText(temporary, contents);
+        if (File.Exists(path))
+            File.Delete(path);
+        File.Move(temporary, path);
+    }
+
+    private string ReadGlobalLanguage()
+    {
+        try
+        {
+            if (!File.Exists(paths.GlobalConfigPath))
+                return "";
+            var root = JsonNode.Parse(File.ReadAllText(paths.GlobalConfigPath))?.AsObject();
+            return root is null ? "" : ReadString(root, "language", "");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return "";
+        }
     }
 
     public static AppSettings Clamp(AppSettings settings)
@@ -172,6 +232,7 @@ public sealed class SettingsStore
             settings.ImageStopHotkey = "F8";
 
         settings.Paint.BrushSizeTexels = Math.Clamp(settings.Paint.BrushSizeTexels, 1.0, 10.0);
+        settings.ImagePresetFolder = settings.ImagePresetFolder?.Trim() ?? "";
         settings.Paint.Metallic = Math.Clamp(settings.Paint.Metallic, 0.0, 1.0);
         settings.Paint.Roughness = Math.Clamp(settings.Paint.Roughness, 0.0, 1.0);
         settings.Paint.Emissive = Math.Clamp(settings.Paint.Emissive, 0.0, 1.0);
@@ -195,7 +256,6 @@ public sealed class SettingsStore
         panel_y = settings.PanelY,
         panel_width = settings.PanelWidth,
         panel_height = settings.PanelHeight,
-        language = settings.Language,
         log_retention_days = settings.LogRetentionDays,
         game_process_name = settings.GameProcessName,
         always_on_top = settings.AlwaysOnTop,
@@ -210,6 +270,7 @@ public sealed class SettingsStore
         image_unpreview_hotkey = settings.ImageUnPreviewHotkey,
         image_stop_hotkey = settings.ImageStopHotkey,
         active_image_design_id = settings.ActiveImageDesignId,
+        image_preset_folder = settings.ImagePresetFolder,
         esp_enabled = settings.Esp.Enabled,
         esp_target_scope = settings.Esp.TargetScope,
         esp_boxes = settings.Esp.Boxes,

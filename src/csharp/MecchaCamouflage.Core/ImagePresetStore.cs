@@ -13,6 +13,7 @@ namespace MecchaCamouflage.Core;
 public sealed class ImagePresetStore
 {
     public const string PresetExtension = ".mcpreset";
+    public const string DefaultPresetFileName = "image-preset" + PresetExtension;
     private const int ContainerVersion = 2;
     private const int FirstSupportedContainerVersion = 1;
     private static readonly byte[] Magic = "MCIPRST1"u8.ToArray();

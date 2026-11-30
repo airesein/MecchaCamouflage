@@ -463,6 +463,13 @@ body.editing .hotkey-row > span {
   gap: 12px;
 }
 
+.folder-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
 .color-picker {
   height: 36px;
   padding: 2px;

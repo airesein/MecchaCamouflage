@@ -7,7 +7,9 @@ public sealed class AppPaths
     public AppPaths(string version)
     {
         Version = SanitizeVersion(version);
-        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+        if (string.IsNullOrWhiteSpace(local))
+            local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (string.IsNullOrWhiteSpace(local))
             local = Path.GetTempPath();
         RootDirectory = Path.Combine(local, "MecchaCamouflage");
@@ -15,8 +17,10 @@ public sealed class AppPaths
         VersionRoot = Path.Combine(VersionsDirectory, Version);
         ConfigDirectory = Path.Combine(VersionRoot, "config");
         ConfigPath = Path.Combine(ConfigDirectory, "config.json");
+        GlobalConfigPath = Path.Combine(RootDirectory, "config.json");
         ActiveImageStatePath = Path.Combine(ConfigDirectory, "image-paint.mcpstate");
-        ImagePresetsDirectory = Path.Combine(VersionRoot, "image-presets");
+        DefaultImagePresetsDirectory = Path.Combine(RootDirectory, "image-presets");
+        ImagePresetsDirectory = DefaultImagePresetsDirectory;
         // Legacy v1.6.3 named-image library. It is retained only for a
         // one-time same-version migration into ActiveImageStatePath.
         ImageDesignsDirectory = Path.Combine(VersionRoot, "image-designs");
@@ -35,7 +39,9 @@ public sealed class AppPaths
     public string VersionRoot { get; }
     public string ConfigDirectory { get; }
     public string ConfigPath { get; }
+    public string GlobalConfigPath { get; }
     public string ActiveImageStatePath { get; }
+    public string DefaultImagePresetsDirectory { get; }
     public string ImagePresetsDirectory { get; }
     public string ImageDesignsDirectory { get; }
     public string LogDirectory { get; }
@@ -48,12 +54,31 @@ public sealed class AppPaths
 
     public void EnsureBaseDirectories()
     {
+        Directory.CreateDirectory(RootDirectory);
         Directory.CreateDirectory(ConfigDirectory);
-        Directory.CreateDirectory(ImagePresetsDirectory);
+        Directory.CreateDirectory(DefaultImagePresetsDirectory);
         Directory.CreateDirectory(LogDirectory);
         Directory.CreateDirectory(BridgeInstancesDirectory);
         Directory.CreateDirectory(BridgeProgressDirectory);
         Directory.CreateDirectory(DiagnosticsDirectory);
+    }
+
+    public string ResolveImagePresetsDirectory(string? configured)
+    {
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            try
+            {
+                var fullPath = Path.GetFullPath(configured.Trim());
+                if (!string.IsNullOrWhiteSpace(fullPath))
+                    return fullPath;
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                // Invalid user configuration falls back to the stable default.
+            }
+        }
+        return DefaultImagePresetsDirectory;
     }
 
     public static string SanitizeVersion(string? version)

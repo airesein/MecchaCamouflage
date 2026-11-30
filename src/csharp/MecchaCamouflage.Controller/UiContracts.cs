@@ -60,7 +60,9 @@ public sealed record AppSnapshot(
     string ImageStartHotkey,
     string ImagePreviewHotkey,
     string ImageUnPreviewHotkey,
-    string ImageStopHotkey);
+    string ImageStopHotkey,
+    string ImagePresetFolder,
+    string DefaultImagePresetFolder);
 
 public sealed record EspSnapshot(
     bool Enabled,

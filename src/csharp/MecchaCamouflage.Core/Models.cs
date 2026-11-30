@@ -365,6 +365,8 @@ public sealed class AppSettings
     public string ImageStopHotkey { get; set; } = "F8";
     /// <summary>Version-local reference to the armed design in image-designs.</summary>
     public string ActiveImageDesignId { get; set; } = "";
+    /// <summary>Optional user folder for .mcpreset files; empty uses the stable default.</summary>
+    public string ImagePresetFolder { get; set; } = "";
     public PaintSettings Paint { get; set; } = new();
     public ImagePaintSettings Image { get; set; } = new();
     public EspSettings Esp { get; set; } = new();

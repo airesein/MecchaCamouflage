@@ -98,6 +98,7 @@
     "footer.bridge": "BRIDGE",
     "link.license": "License",
     "link.github": "GitHub",
+    "link.skin.library": "Character Skin Library",
     "dialog.hotkey.title": "Press a function key",
     "dialog.hotkey.supported": "F1-F24 are supported.",
     "dialog.hotkey.cancel": "Esc to cancel.",
@@ -165,7 +166,10 @@
     "dialog.preset.save.title": "Save MecchaCamouflage Preset",
     "dialog.preset.filter": "MecchaCamouflage Preset (*.mcpreset)|*.mcpreset",
     "image.front_head.brush.size": "Front head brush size (0 = inherit)",
-    "aria.image.front_head.brush.size": "Only affects the head on the front face; 0 inherits the normal brush size."
+    "aria.image.front_head.brush.size": "Only affects the head on the front face; 0 inherits the normal brush size.",
+    "image.preset.folder": "Preset folder",
+    "button.browse": "Browse",
+    "dialog.preset.folder.title": "Choose Image preset folder"
   },
   "ja": {
     "app.title": "Meccha Camouflage",
@@ -266,6 +270,7 @@
     "footer.bridge": "BRIDGE",
     "link.license": "License",
     "link.github": "GitHub",
+    "link.skin.library": "キャラクタースキンライブラリ",
     "dialog.hotkey.title": "ファンクションキーを押してください",
     "dialog.hotkey.supported": "F1-F24 に対応しています。",
     "dialog.hotkey.cancel": "Esc でキャンセル。",
@@ -333,7 +338,10 @@
     "dialog.preset.save.title": "MecchaCamouflage プリセットを保存",
     "dialog.preset.filter": "MecchaCamouflage プリセット (*.mcpreset)|*.mcpreset",
     "image.front_head.brush.size": "前頭部ブラシサイズ (0 = 継承)",
-    "aria.image.front_head.brush.size": "前面の頭部のみに適用されます。0 は通常のブラシサイズを継承します。"
+    "aria.image.front_head.brush.size": "前面の頭部のみに適用されます。0 は通常のブラシサイズを継承します。",
+    "image.preset.folder": "プリセットフォルダー",
+    "button.browse": "参照",
+    "dialog.preset.folder.title": "画像プリセットフォルダーを選択"
   },
   "ko": {
     "app.title": "Meccha Camouflage",
@@ -434,6 +442,7 @@
     "footer.bridge": "BRIDGE",
     "link.license": "License",
     "link.github": "GitHub",
+    "link.skin.library": "캐릭터 스킨 라이브러리",
     "dialog.hotkey.title": "기능 키를 누르세요",
     "dialog.hotkey.supported": "F1-F24를 지원합니다.",
     "dialog.hotkey.cancel": "Esc로 취소.",
@@ -501,7 +510,10 @@
     "dialog.preset.save.title": "MecchaCamouflage 프리셋 저장",
     "dialog.preset.filter": "MecchaCamouflage 프리셋 (*.mcpreset)|*.mcpreset",
     "image.front_head.brush.size": "앞머리 브러시 크기 (0 = 상속)",
-    "aria.image.front_head.brush.size": "앞면의 머리에만 적용됩니다. 0은 일반 브러시 크기를 상속합니다."
+    "aria.image.front_head.brush.size": "앞면의 머리에만 적용됩니다. 0은 일반 브러시 크기를 상속합니다.",
+    "image.preset.folder": "프리셋 폴더",
+    "button.browse": "찾아보기",
+    "dialog.preset.folder.title": "이미지 프리셋 폴더 선택"
   },
   "es": {
     "app.title": "Meccha Camouflage",
@@ -602,6 +614,7 @@
     "footer.bridge": "BRIDGE",
     "link.license": "License",
     "link.github": "GitHub",
+    "link.skin.library": "Biblioteca de aspectos",
     "dialog.hotkey.title": "Pulsa una tecla de función",
     "dialog.hotkey.supported": "Se admiten F1-F24.",
     "dialog.hotkey.cancel": "Esc para cancelar.",
@@ -669,7 +682,10 @@
     "dialog.preset.save.title": "Guardar preajuste de MecchaCamouflage",
     "dialog.preset.filter": "Preajuste de MecchaCamouflage (*.mcpreset)|*.mcpreset",
     "image.front_head.brush.size": "Tamaño del pincel de la cabeza frontal (0 = heredar)",
-    "aria.image.front_head.brush.size": "Solo afecta a la cabeza de la cara frontal; 0 hereda el tamaño de pincel normal."
+    "aria.image.front_head.brush.size": "Solo afecta a la cabeza de la cara frontal; 0 hereda el tamaño de pincel normal.",
+    "image.preset.folder": "Carpeta de preajustes",
+    "button.browse": "Examinar",
+    "dialog.preset.folder.title": "Elegir carpeta de preajustes de imagen"
   },
   "fr": {
     "app.title": "Meccha Camouflage",
@@ -770,6 +786,7 @@
     "footer.bridge": "BRIDGE",
     "link.license": "License",
     "link.github": "GitHub",
+    "link.skin.library": "Bibliothèque de skins",
     "dialog.hotkey.title": "Appuyez sur une touche de fonction",
     "dialog.hotkey.supported": "F1-F24 sont pris en charge.",
     "dialog.hotkey.cancel": "Esc pour annuler.",
@@ -837,7 +854,10 @@
     "dialog.preset.save.title": "Enregistrer le préréglage MecchaCamouflage",
     "dialog.preset.filter": "Préréglage MecchaCamouflage (*.mcpreset)|*.mcpreset",
     "image.front_head.brush.size": "Taille du pinceau de la tête avant (0 = hériter)",
-    "aria.image.front_head.brush.size": "N'affecte que la tête de la face avant ; 0 hérite de la taille de pinceau normale."
+    "aria.image.front_head.brush.size": "N'affecte que la tête de la face avant ; 0 hérite de la taille de pinceau normale.",
+    "image.preset.folder": "Dossier des préréglages",
+    "button.browse": "Parcourir",
+    "dialog.preset.folder.title": "Choisir le dossier des préréglages d’image"
   },
   "de": {
     "app.title": "Meccha Camouflage",
@@ -938,6 +958,7 @@
     "footer.bridge": "BRIDGE",
     "link.license": "License",
     "link.github": "GitHub",
+    "link.skin.library": "Charakter-Skin-Bibliothek",
     "dialog.hotkey.title": "Funktionstaste drücken",
     "dialog.hotkey.supported": "F1-F24 werden unterstützt.",
     "dialog.hotkey.cancel": "Esc zum Abbrechen.",
@@ -1005,7 +1026,10 @@
     "dialog.preset.save.title": "MecchaCamouflage-Voreinstellung speichern",
     "dialog.preset.filter": "MecchaCamouflage-Voreinstellung (*.mcpreset)|*.mcpreset",
     "image.front_head.brush.size": "Pinselgröße vorderer Kopf (0 = übernehmen)",
-    "aria.image.front_head.brush.size": "Betrifft nur den Kopf auf der Vorderseite; 0 übernimmt die normale Pinselgröße."
+    "aria.image.front_head.brush.size": "Betrifft nur den Kopf auf der Vorderseite; 0 übernimmt die normale Pinselgröße.",
+    "image.preset.folder": "Voreinstellungsordner",
+    "button.browse": "Durchsuchen",
+    "dialog.preset.folder.title": "Bildvoreinstellungsordner auswählen"
   },
   "pt-BR": {
     "app.title": "Meccha Camouflage",
@@ -1106,6 +1130,7 @@
     "footer.bridge": "BRIDGE",
     "link.license": "License",
     "link.github": "GitHub",
+    "link.skin.library": "Biblioteca de skins",
     "dialog.hotkey.title": "Pressione uma tecla de função",
     "dialog.hotkey.supported": "F1-F24 são suportadas.",
     "dialog.hotkey.cancel": "Esc para cancelar.",
@@ -1173,7 +1198,10 @@
     "dialog.preset.save.title": "Salvar predefinição do MecchaCamouflage",
     "dialog.preset.filter": "Predefinição do MecchaCamouflage (*.mcpreset)|*.mcpreset",
     "image.front_head.brush.size": "Tamanho do pincel da cabeça frontal (0 = herdar)",
-    "aria.image.front_head.brush.size": "Afeta apenas a cabeça da face frontal; 0 herda o tamanho normal do pincel."
+    "aria.image.front_head.brush.size": "Afeta apenas a cabeça da face frontal; 0 herda o tamanho normal do pincel.",
+    "image.preset.folder": "Pasta de predefinições",
+    "button.browse": "Procurar",
+    "dialog.preset.folder.title": "Escolher pasta de predefinições de imagem"
   },
   "zh-Hans": {
     "app.title": "Meccha Camouflage",
@@ -1274,6 +1302,7 @@
     "footer.bridge": "BRIDGE",
     "link.license": "License",
     "link.github": "GitHub",
+    "link.skin.library": "人物皮肤库",
     "dialog.hotkey.title": "按下功能键",
     "dialog.hotkey.supported": "支持 F1-F24。",
     "dialog.hotkey.cancel": "Esc 取消。",
@@ -1341,7 +1370,10 @@
     "dialog.preset.save.title": "保存 MecchaCamouflage 预设",
     "dialog.preset.filter": "MecchaCamouflage 预设 (*.mcpreset)|*.mcpreset",
     "image.front_head.brush.size": "前部头部画笔大小 (0 = 继承)",
-    "aria.image.front_head.brush.size": "仅影响前脸的头 部；0 表示继承普通画笔大小。"
+    "aria.image.front_head.brush.size": "仅影响前脸的头 部；0 表示继承普通画笔大小。",
+    "image.preset.folder": "预设文件夹",
+    "button.browse": "浏览",
+    "dialog.preset.folder.title": "选择图像预设文件夹"
   },
   "zh-Hant": {
     "app.title": "Meccha Camouflage",
@@ -1442,6 +1474,7 @@
     "footer.bridge": "BRIDGE",
     "link.license": "License",
     "link.github": "GitHub",
+    "link.skin.library": "人物皮膚庫",
     "dialog.hotkey.title": "按下功能鍵",
     "dialog.hotkey.supported": "支援 F1-F24。",
     "dialog.hotkey.cancel": "Esc 取消。",
@@ -1509,7 +1542,10 @@
     "dialog.preset.save.title": "儲存 MecchaCamouflage 預設",
     "dialog.preset.filter": "MecchaCamouflage 預設 (*.mcpreset)|*.mcpreset",
     "image.front_head.brush.size": "前部頭部畫筆大小 (0 = 繼承)",
-    "aria.image.front_head.brush.size": "僅影響前臉的頭部；0 表示繼承一般畫筆大小。"
+    "aria.image.front_head.brush.size": "僅影響前臉的頭部；0 表示繼承一般畫筆大小。",
+    "image.preset.folder": "預設資料夾",
+    "button.browse": "瀏覽",
+    "dialog.preset.folder.title": "選擇影像預設資料夾"
   },
   "ru": {
     "app.title": "Meccha Camouflage",
@@ -1610,6 +1646,7 @@
     "footer.bridge": "BRIDGE",
     "link.license": "License",
     "link.github": "GitHub",
+    "link.skin.library": "Библиотека скинов",
     "dialog.hotkey.title": "Нажмите функциональную клавишу",
     "dialog.hotkey.supported": "Поддерживаются F1-F24.",
     "dialog.hotkey.cancel": "Esc для отмены.",
@@ -1677,7 +1714,10 @@
     "dialog.preset.save.title": "Сохранить пресет MecchaCamouflage",
     "dialog.preset.filter": "Пресет MecchaCamouflage (*.mcpreset)|*.mcpreset",
     "image.front_head.brush.size": "Размер кисти передней головы (0 = наследовать)",
-    "aria.image.front_head.brush.size": "Влияет только на голову на передней грани; 0 наследует обычный размер кисти."
+    "aria.image.front_head.brush.size": "Влияет только на голову на передней грани; 0 наследует обычный размер кисти.",
+    "image.preset.folder": "Папка пресетов",
+    "button.browse": "Обзор",
+    "dialog.preset.folder.title": "Выберите папку пресетов изображений"
   },
   "pl": {
     "app.title": "Meccha Camouflage",
@@ -1778,6 +1818,7 @@
     "footer.bridge": "BRIDGE",
     "link.license": "License",
     "link.github": "GitHub",
+    "link.skin.library": "Biblioteka skórek",
     "dialog.hotkey.title": "Naciśnij klawisz funkcyjny",
     "dialog.hotkey.supported": "Obsługiwane są F1-F24.",
     "dialog.hotkey.cancel": "Esc anuluje.",
@@ -1845,7 +1886,10 @@
     "dialog.preset.save.title": "Zapisz ustawienie MecchaCamouflage",
     "dialog.preset.filter": "Ustawienie MecchaCamouflage (*.mcpreset)|*.mcpreset",
     "image.front_head.brush.size": "Rozmiar pędzla przedniej głowy (0 = dziedzicz)",
-    "aria.image.front_head.brush.size": "Dotyczy tylko głowy na przedniej ścianie; 0 dziedziczy normalny rozmiar pędzla."
+    "aria.image.front_head.brush.size": "Dotyczy tylko głowy na przedniej ścianie; 0 dziedziczy normalny rozmiar pędzla.",
+    "image.preset.folder": "Folder ustawień",
+    "button.browse": "Przeglądaj",
+    "dialog.preset.folder.title": "Wybierz folder ustawień obrazu"
   },
   "tr": {
     "app.title": "Meccha Camouflage",
@@ -1946,6 +1990,7 @@
     "footer.bridge": "BRIDGE",
     "link.license": "License",
     "link.github": "GitHub",
+    "link.skin.library": "Karakter görünüm kitaplığı",
     "dialog.hotkey.title": "Bir fonksiyon tuşuna basın",
     "dialog.hotkey.supported": "F1-F24 desteklenir.",
     "dialog.hotkey.cancel": "İptal için Esc.",
@@ -2013,7 +2058,10 @@
     "dialog.preset.save.title": "MecchaCamouflage ön ayarını kaydet",
     "dialog.preset.filter": "MecchaCamouflage ön ayarı (*.mcpreset)|*.mcpreset",
     "image.front_head.brush.size": "Ön kafa fırça boyutu (0 = devral)",
-    "aria.image.front_head.brush.size": "Yalnızca ön yüzdeki kafayı etkiler; 0 normal fırça boyutunu devralır."
+    "aria.image.front_head.brush.size": "Yalnızca ön yüzdeki kafayı etkiler; 0 normal fırça boyutunu devralır.",
+    "image.preset.folder": "Ön ayar klasörü",
+    "button.browse": "Gözat",
+    "dialog.preset.folder.title": "Görüntü ön ayar klasörünü seç"
   },
   "id": {
     "app.title": "Meccha Camouflage",
@@ -2114,6 +2162,7 @@
     "footer.bridge": "BRIDGE",
     "link.license": "License",
     "link.github": "GitHub",
+    "link.skin.library": "Pustaka skin karakter",
     "dialog.hotkey.title": "Tekan tombol fungsi",
     "dialog.hotkey.supported": "F1-F24 didukung.",
     "dialog.hotkey.cancel": "Esc untuk batal.",
@@ -2181,7 +2230,10 @@
     "dialog.preset.save.title": "Simpan preset MecchaCamouflage",
     "dialog.preset.filter": "Preset MecchaCamouflage (*.mcpreset)|*.mcpreset",
     "image.front_head.brush.size": "Ukuran kuas kepala depan (0 = warisi)",
-    "aria.image.front_head.brush.size": "Hanya memengaruhi kepala pada sisi depan; 0 mewarisi ukuran kuas normal."
+    "aria.image.front_head.brush.size": "Hanya memengaruhi kepala pada sisi depan; 0 mewarisi ukuran kuas normal.",
+    "image.preset.folder": "Folder preset",
+    "button.browse": "Telusuri",
+    "dialog.preset.folder.title": "Pilih folder preset gambar"
   },
   "it": {
     "app.title": "Meccha Camouflage",
@@ -2282,6 +2334,7 @@
     "footer.bridge": "BRIDGE",
     "link.license": "License",
     "link.github": "GitHub",
+    "link.skin.library": "Libreria skin dei personaggi",
     "dialog.hotkey.title": "Premi un tasto funzione",
     "dialog.hotkey.supported": "Sono supportati F1-F24.",
     "dialog.hotkey.cancel": "Esc per annullare.",
@@ -2349,7 +2402,10 @@
     "dialog.preset.save.title": "Salva preimpostazione MecchaCamouflage",
     "dialog.preset.filter": "Preimpostazione MecchaCamouflage (*.mcpreset)|*.mcpreset",
     "image.front_head.brush.size": "Dimensione pennello testa frontale (0 = eredita)",
-    "aria.image.front_head.brush.size": "Influisce solo sulla testa della faccia frontale; 0 eredita la dimensione normale del pennello."
+    "aria.image.front_head.brush.size": "Influisce solo sulla testa della faccia frontale; 0 eredita la dimensione normale del pennello.",
+    "image.preset.folder": "Cartella preimpostazioni",
+    "button.browse": "Sfoglia",
+    "dialog.preset.folder.title": "Scegli cartella preimpostazioni immagine"
   },
   "nl": {
     "app.title": "Meccha Camouflage",
@@ -2450,6 +2506,7 @@
     "footer.bridge": "BRIDGE",
     "link.license": "License",
     "link.github": "GitHub",
+    "link.skin.library": "Personage-skinbibliotheek",
     "dialog.hotkey.title": "Druk op een functietoets",
     "dialog.hotkey.supported": "F1-F24 worden ondersteund.",
     "dialog.hotkey.cancel": "Esc om te annuleren.",
@@ -2517,7 +2574,10 @@
     "dialog.preset.save.title": "MecchaCamouflage-voorinstelling opslaan",
     "dialog.preset.filter": "MecchaCamouflage-voorinstelling (*.mcpreset)|*.mcpreset",
     "image.front_head.brush.size": "Penseelgrootte voorhoofd (0 = overnemen)",
-    "aria.image.front_head.brush.size": "Beïnvloedt alleen het hoofd op het voorvlak; 0 neemt de normale penseelgrootte over."
+    "aria.image.front_head.brush.size": "Beïnvloedt alleen het hoofd op het voorvlak; 0 neemt de normale penseelgrootte over.",
+    "image.preset.folder": "Voorinstellingsmap",
+    "button.browse": "Bladeren",
+    "dialog.preset.folder.title": "Map voor afbeeldingsvoorinstellingen kiezen"
   },
   "vi": {
     "app.title": "Meccha Camouflage",
@@ -2618,6 +2678,7 @@
     "footer.bridge": "BRIDGE",
     "link.license": "License",
     "link.github": "GitHub",
+    "link.skin.library": "Thư viện skin nhân vật",
     "dialog.hotkey.title": "Nhấn một phím chức năng",
     "dialog.hotkey.supported": "Hỗ trợ F1-F24.",
     "dialog.hotkey.cancel": "Esc để hủy.",
@@ -2685,6 +2746,9 @@
     "dialog.preset.save.title": "Lưu cài đặt sẵn MecchaCamouflage",
     "dialog.preset.filter": "Cài đặt sẵn MecchaCamouflage (*.mcpreset)|*.mcpreset",
     "image.front_head.brush.size": "Kích thước cọ đầu trước (0 = kế thừa)",
-    "aria.image.front_head.brush.size": "Chỉ ảnh hưởng đến đầu ở mặt trước; 0 kế thừa kích thước cọ thường."
+    "aria.image.front_head.brush.size": "Chỉ ảnh hưởng đến đầu ở mặt trước; 0 kế thừa kích thước cọ thường.",
+    "image.preset.folder": "Thư mục cài đặt sẵn",
+    "button.browse": "Duyệt",
+    "dialog.preset.folder.title": "Chọn thư mục cài đặt sẵn hình ảnh"
   }
 }

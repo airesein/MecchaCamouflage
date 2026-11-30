@@ -1157,6 +1157,8 @@ public sealed class MainForm : Form
                 return HandleLoadImagePreset();
             case "saveImagePreset":
                 return HandleSaveImagePreset(command.Payload);
+            case "browseImagePresetFolder":
+                return HandleBrowseImagePresetFolder();
             case "paint":
             case "stop":
             case "preview":
@@ -1197,16 +1199,49 @@ public sealed class MainForm : Form
         };
     }
 
+    private string ResolveImagePresetDirectory()
+    {
+        var configured = session.Paths.ResolveImagePresetsDirectory(session.Settings.ImagePresetFolder);
+        try
+        {
+            Directory.CreateDirectory(configured);
+            return configured;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            Directory.CreateDirectory(session.Paths.DefaultImagePresetsDirectory);
+            return session.Paths.DefaultImagePresetsDirectory;
+        }
+    }
+
+    private object HandleBrowseImagePresetFolder()
+    {
+        if (!settingsEditing)
+            return new { success = false, message = "Open Edit before changing the preset folder." };
+
+        using var dialog = new FolderBrowserDialog
+        {
+            Description = UiText("dialog.preset.folder.title"),
+            UseDescriptionForTitle = true,
+            SelectedPath = ResolveImagePresetDirectory(),
+            ShowNewFolderButton = true
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return new { success = true, cancelled = true };
+        Directory.CreateDirectory(dialog.SelectedPath);
+        return new { success = true, path = dialog.SelectedPath };
+    }
+
     private object HandleLoadImagePreset()
     {
         if (!settingsEditing)
             return new { success = false, message = "Open Edit before loading a preset." };
 
-        Directory.CreateDirectory(session.Paths.ImagePresetsDirectory);
+        var presetDirectory = ResolveImagePresetDirectory();
         using var dialog = new OpenFileDialog
         {
             Title = UiText("dialog.preset.load.title"),
-            InitialDirectory = session.Paths.ImagePresetsDirectory,
+            InitialDirectory = presetDirectory,
             Filter = UiText("dialog.preset.filter"),
             DefaultExt = ImagePresetStore.PresetExtension.TrimStart('.'),
             Multiselect = false,
@@ -1231,11 +1266,12 @@ public sealed class MainForm : Form
         if (!TryReadImageDesign(payload, out var design, out var message))
             return new { success = false, message };
 
-        Directory.CreateDirectory(session.Paths.ImagePresetsDirectory);
+        var presetDirectory = ResolveImagePresetDirectory();
         using var dialog = new SaveFileDialog
         {
             Title = UiText("dialog.preset.save.title"),
-            InitialDirectory = session.Paths.ImagePresetsDirectory,
+            InitialDirectory = presetDirectory,
+            FileName = ImagePresetStore.DefaultPresetFileName,
             Filter = UiText("dialog.preset.filter"),
             DefaultExt = ImagePresetStore.PresetExtension.TrimStart('.'),
             AddExtension = true,

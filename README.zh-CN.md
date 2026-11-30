@@ -1,6 +1,22 @@
 <p align="center">
   <img
-    src="docs/assets/meccha-camouflage-readme-banner-v151-1600w.jpg"
+    src="docs/assets/1.png"
+    alt="Meccha Camouflage 演示"
+    width="900"
+  />
+</p>
+
+<p align="center">
+  <img
+    src="docs/assets/2.png"
+    alt="Meccha Camouflage 演示"
+    width="900"
+  />
+</p>
+
+<p align="center">
+  <img
+    src="docs/assets/3.png"
     alt="Meccha Camouflage 演示"
     width="900"
   />

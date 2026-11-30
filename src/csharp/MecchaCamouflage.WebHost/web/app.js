@@ -468,6 +468,7 @@ function renderSettings(snapshot) {
   setValue("image-preview-hotkey", app.imagePreviewHotkey);
   setValue("image-unpreview-hotkey", app.imageUnPreviewHotkey);
   setValue("image-stop-hotkey", app.imageStopHotkey);
+  setValue("image-preset-folder", app.imagePresetFolder || app.defaultImagePresetFolder);
   const esp = snapshot.settings.esp;
   setChecked("esp-enabled", esp.enabled);
   renderEspScopeButtons(esp.scope, editable);
@@ -932,7 +933,8 @@ function diffSnapshots(before, after) {
     "app.imageStartHotkey",
     "app.imagePreviewHotkey",
     "app.imageUnpreviewHotkey",
-    "app.imageStopHotkey"
+    "app.imageStopHotkey",
+    "app.imagePresetFolder"
   ];
   const changes = [];
   for (const key of keys) {
@@ -1277,6 +1279,7 @@ function initializeImageEditor() {
   });
   byId("image-preset-load").addEventListener("click", () => loadImagePreset().catch(error => showError(error.message || String(error))));
   byId("image-preset-save").addEventListener("click", () => saveImagePreset().catch(error => showError(error.message || String(error))));
+  byId("image-preset-folder-browse").addEventListener("click", () => browseImagePresetFolder().catch(error => showError(error.message || String(error))));
   input.addEventListener("change", event => {
     const files = Array.from(event.target.files || []);
     event.target.value = "";
@@ -2385,6 +2388,18 @@ async function stageImageDesign(design) {
     stagedDesign.canvasRgbaBase64 = "";
   }
   return { design: stagedDesign, ...(transferId ? { transferId } : {}) };
+}
+
+async function browseImagePresetFolder() {
+  const button = byId("image-preset-folder-browse");
+  if (!canEditControl(button)) return;
+  const result = await send("browseImagePresetFolder");
+  if (!result?.success) throw new Error(result?.message || "The preset folder could not be changed.");
+  if (result.cancelled) return;
+  const defaultFolder = liveSnapshot?.settings?.app?.defaultImagePresetFolder || "";
+  const folder = result.path && result.path !== defaultFolder ? result.path : "";
+  setDraftSetting("app.imagePresetFolder", folder);
+  renderSettings(draftSnapshot);
 }
 
 async function saveImagePreset() {

@@ -111,6 +111,10 @@ var tests = new List<(string Name, Action Run)>
     ("bridge messages are user friendly", BridgeMessagesAreUserFriendly),
     ("structured paint faults report actionable details", StructuredPaintFaultsReportActionableDetails),
     ("settings detect supported system language", SettingsDetectSupportedSystemLanguage),
+    ("global language persists across application versions", GlobalLanguagePersistsAcrossVersions),
+    ("image preset folder uses stable global storage", ImagePresetFolderUsesStableGlobalStorage),
+    ("image preset name and manifest contain no timestamp", ImagePresetSaveHasNoTimestamp),
+    ("footer links to the character skin library in every locale", FooterLinksToCharacterSkinLibrary),
     ("ui snapshot exposes a single brush", UiSnapshotExposesSingleBrush),
     ("web ui exposes one brush slider and compression tolerance", WebUiExposesSingleBrushSliderAndCompressionTolerance),
     ("web ui persists image designs through the tabbed editor", WebUiImagePaintEditorUsesSavedTransaction),
@@ -3054,6 +3058,146 @@ static void SettingsDetectSupportedSystemLanguage()
     }
 }
 
+static void GlobalLanguagePersistsAcrossVersions()
+{
+    using var temp = new TempHome();
+    var first = new AppPaths("global-language-first-" + Guid.NewGuid().ToString("N"));
+    new SettingsStore(first).Save(new AppSettings { Language = "ja" });
+
+    Assert(File.Exists(first.GlobalConfigPath),
+        "saving settings should write the language to the global config");
+    var globalText = File.ReadAllText(first.GlobalConfigPath);
+    Assert(globalText.Contains("\"language\": \"ja\"", StringComparison.Ordinal),
+        "the global config should contain the selected language");
+    var versionText = File.ReadAllText(first.ConfigPath);
+    Assert(!versionText.Contains("\"language\"", StringComparison.Ordinal),
+        "version settings should keep only non-global keys");
+
+    var second = new AppPaths("global-language-second-" + Guid.NewGuid().ToString("N"));
+    Assert(!File.Exists(second.ConfigPath),
+        "the second version should start without its own settings file");
+    var loaded = new SettingsStore(second).Load();
+    Assert(loaded.Language == "ja",
+        "startup language selection must use the global language for a new version");
+
+    File.Delete(first.GlobalConfigPath);
+    File.WriteAllText(first.ConfigPath, "{\"language\":\"ko\"}");
+    Assert(new SettingsStore(first).Load().Language == "ko",
+        "a legacy version setting should still supply the startup language");
+    Assert(File.Exists(first.GlobalConfigPath) &&
+           File.ReadAllText(first.GlobalConfigPath).Contains("\"language\": \"ko\"", StringComparison.Ordinal),
+        "the first load should migrate a legacy version language into the global config");
+    Assert(new SettingsStore(second).Load().Language == "ko",
+        "the migrated language must be available to later application versions");
+}
+
+static void ImagePresetFolderUsesStableGlobalStorage()
+{
+    using var temp = new TempHome();
+    var first = new AppPaths("preset-folder-first-" + Guid.NewGuid().ToString("N"));
+    var second = new AppPaths("preset-folder-second-" + Guid.NewGuid().ToString("N"));
+    var expected = Path.Combine(first.RootDirectory, "image-presets");
+
+    Assert(first.DefaultImagePresetsDirectory == expected &&
+           first.ImagePresetsDirectory == expected &&
+           !expected.Contains(Path.Combine("versions", first.Version), StringComparison.Ordinal),
+        "the default Image preset folder must live directly under the global application root");
+    Assert(first.DefaultImagePresetsDirectory == second.DefaultImagePresetsDirectory,
+        "the default Image preset folder must be stable across versions");
+    Assert(first.ResolveImagePresetsDirectory("") == expected &&
+           first.ResolveImagePresetsDirectory("bad\u0000path") == expected,
+        "an empty or invalid configured folder must fall back to the stable default");
+
+    var custom = Path.Combine(first.RootDirectory, "custom-image-presets");
+    Assert(first.ResolveImagePresetsDirectory(custom) == Path.GetFullPath(custom),
+        "a valid configured folder must be used as-is");
+    new SettingsStore(first).Save(new AppSettings { ImagePresetFolder = custom });
+    Assert(new SettingsStore(first).Load().ImagePresetFolder == custom,
+        "the configured Image preset folder must persist in version settings");
+
+    var markup = ReadRepositoryText(Path.Combine(
+        FindRepositoryRoot(), "src", "csharp", "MecchaCamouflage.WebHost", "web", "index.html"));
+    var catalog = LocalizationCatalog.Load();
+    Assert(markup.Contains("id=\"image-preset-folder\"", StringComparison.Ordinal) &&
+           markup.Contains("id=\"image-preset-folder-browse\"", StringComparison.Ordinal) &&
+           markup.Contains("data-i18n=\"image.preset.folder\"", StringComparison.Ordinal) &&
+           markup.Contains("data-i18n=\"button.browse\"", StringComparison.Ordinal),
+        "the Image settings area must display the preset folder with a browse action");
+    foreach (var locale in LocalizationCatalog.SupportedLocales)
+    {
+        foreach (var key in new[] { "image.preset.folder", "button.browse", "dialog.preset.folder.title" })
+        {
+            Assert(!string.Equals(catalog.Text(locale.Code, key), key, StringComparison.Ordinal),
+                $"{locale.Code} must translate {key}");
+        }
+    }
+}
+
+static void ImagePresetSaveHasNoTimestamp()
+{
+    using var temp = new TempHome();
+    var paths = new AppPaths("image-preset-timestamp-test-" + Guid.NewGuid().ToString("N"));
+    var store = new ImagePresetStore(paths);
+    var name = ImagePresetStore.DefaultPresetFileName;
+    Assert(!System.Text.RegularExpressions.Regex.IsMatch(name, @"\d{6,}|[Tt]\d{2}"),
+        "the default preset name must be stable and contain no timestamp");
+    Assert(name.EndsWith(ImagePresetStore.PresetExtension, StringComparison.Ordinal),
+        "the default preset name must use the .mcpreset extension");
+
+    var path = Path.Combine(paths.DefaultImagePresetsDirectory, name);
+    var design = new ImagePaintSettings
+    {
+        Enabled = true,
+        Revision = 1,
+        BodyType = "round",
+        AlphaMode = "skip",
+        FrontRegionMode = "skip",
+        RightRegionMode = "skip",
+        BackRegionMode = "skip",
+        LeftRegionMode = "skip",
+        CanvasRgbaBase64 = Convert.ToBase64String(new byte[ImagePaintSettings.CanvasByteLength]),
+        Layers = [new ImagePaintLayer
+        {
+            FileName = "source.png",
+            MimeType = "image/png",
+            DataBase64 = Convert.ToBase64String([1, 2, 3])
+        }]
+    };
+    var result = store.SavePreset(path, design);
+    Assert(result.Success, "the stable preset name should save: " + result.Message);
+
+    var manifest = Encoding.UTF8.GetString(File.ReadAllBytes(path));
+    foreach (var token in new[] { "created_at", "created_utc", "saved_at", "saved_utc", "timestamp", "\"created\"", "\"saved\"" })
+    {
+        Assert(!manifest.Contains(token, StringComparison.OrdinalIgnoreCase),
+            $".mcpreset content must not contain {token}");
+    }
+
+    var mainForm = ReadRepositoryText(Path.Combine(
+        FindRepositoryRoot(), "src", "csharp", "MecchaCamouflage.WebHost", "MainForm.cs"));
+    Assert(mainForm.Contains("FileName = ImagePresetStore.DefaultPresetFileName", StringComparison.Ordinal),
+        "the preset save dialog must use the stable default file name");
+}
+
+static void FooterLinksToCharacterSkinLibrary()
+{
+    var markup = ReadRepositoryText(Path.Combine(
+        FindRepositoryRoot(), "src", "csharp", "MecchaCamouflage.WebHost", "web", "index.html"));
+    var catalog = LocalizationCatalog.Load();
+    var github = markup.IndexOf("https://github.com/airesein/MecchaCamouflage", StringComparison.Ordinal);
+    var skinLibrary = markup.IndexOf("https://painter.ziworld.top", StringComparison.Ordinal);
+    Assert(github >= 0 && skinLibrary > github &&
+           markup.Contains("data-i18n=\"link.skin.library\"", StringComparison.Ordinal),
+        "the footer must keep GitHub and add the character skin library link next to it");
+    foreach (var locale in LocalizationCatalog.SupportedLocales)
+    {
+        Assert(!string.Equals(catalog.Text(locale.Code, "link.skin.library"), "link.skin.library", StringComparison.Ordinal),
+            $"{locale.Code} must translate the character skin library link");
+    }
+    Assert(catalog.Text("zh-Hans", "link.skin.library") == "人物皮肤库",
+        "the Simplified Chinese footer label must match the requested text");
+}
+
 static void UiSnapshotExposesSingleBrush()
 {
     var snapshot = new PaintSnapshot(
@@ -5850,10 +5994,12 @@ static void DevelopmentBuildsUseIsolatedVersionScopes()
     using var temp = new TempHome();
     var first = new AppPaths("dev-build-a");
     var second = new AppPaths("dev-build-b");
-    Directory.CreateDirectory(first.ImagePresetsDirectory);
-    File.WriteAllText(Path.Combine(first.ImagePresetsDirectory, "marker"), "first build");
-    Assert(!File.Exists(Path.Combine(second.ImagePresetsDirectory, "marker")),
-        "distinct build identities must not share Image preset storage");
+    Directory.CreateDirectory(first.DefaultImagePresetsDirectory);
+    File.WriteAllText(Path.Combine(first.DefaultImagePresetsDirectory, "marker"), "first build");
+    Assert(File.Exists(Path.Combine(second.DefaultImagePresetsDirectory, "marker")),
+        "Image presets must use stable global storage across build identities");
+    Assert(first.ConfigPath != second.ConfigPath,
+        "other version settings must remain isolated between build identities");
 }
 
 static string FindRepositoryRoot()
