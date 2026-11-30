@@ -2094,14 +2094,22 @@ public sealed class HostSession
                 $"compression_error_max={Field(metadata, "color_compression_representative_error_max")} | " +
                 $"front_head_brush={Field(metadata, "image_paint_front_head_brush_size_texels")} | " +
                 $"front_head_enabled={Field(metadata, "image_paint_front_head_brush_enabled")} | " +
+                $"front_head_detection_available={Field(metadata, "image_paint_front_head_detection_available")} | " +
                 $"front_head_samples={Field(metadata, "image_paint_front_head_samples")} | " +
                 $"front_head_strokes={Field(metadata, "image_paint_front_head_strokes")} | " +
-                $"front_head_detection={Field(metadata, "image_paint_front_head_detection_source")}");
+                $"front_head_brush_applied={Field(metadata, "image_paint_front_head_brush_applied")} | " +
+                $"front_head_restored={Field(metadata, "image_paint_front_head_restored_strokes")} | " +
+                $"front_head_detection={Field(metadata, "image_paint_front_head_detection_source")} | " +
+                $"front_head_fallback={Field(metadata, "image_paint_front_head_fallback_reason")}");
             if (metadata.TryGetProperty("image_paint_front_head_fallback_reason", out var fallback) &&
                 fallback.ValueKind == JsonValueKind.String)
             {
+                var detail = metadata.TryGetProperty("image_paint_front_head_fallback_detail", out var fallbackDetail) &&
+                             fallbackDetail.ValueKind == JsonValueKind.String
+                    ? " (" + fallbackDetail.GetString() + ")"
+                    : "";
                 Log.Warn("Image Paint: front head brush size fell back to the normal brush | " +
-                         fallback.GetString());
+                         fallback.GetString() + detail);
             }
         }
         catch (JsonException)

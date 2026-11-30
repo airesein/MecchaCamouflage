@@ -1,10 +1,16 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version/tag label (leave empty for manual-<run>)"
+        required: false
+        default: ""
+      publish_release:
+        description: "Publish a GitHub Release (only when explicitly requested)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -43,9 +49,8 @@ jobs:
       - name: Resolve build identity
         shell: powershell
         run: |
-          if ($env:GITHUB_REF -like 'refs/tags/*') {
-            $version = $env:GITHUB_REF_NAME
-          } else {
+          $version = "${{ inputs.version }}".Trim()
+          if (-not $version) {
             $version = "manual-$env:GITHUB_RUN_NUMBER-$env:GITHUB_RUN_ATTEMPT"
           }
           "RELEASE_VERSION=$version" | Add-Content -LiteralPath $env:GITHUB_ENV
@@ -85,10 +90,12 @@ jobs:
           path: .build/package/meccha-camouflage-*.exe
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: ${{ inputs.publish_release }}
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ env.RELEASE_VERSION }}
+          name: ${{ env.RELEASE_VERSION }}
           generate_release_notes: true
-          prerelease: ${{ contains(github.ref_name, '-test') }}
+          prerelease: ${{ contains(env.RELEASE_VERSION, '-test') }}
           fail_on_unmatched_files: true
           files: .build/package/meccha-camouflage-*.exe

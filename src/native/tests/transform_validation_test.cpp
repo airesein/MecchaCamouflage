@@ -72,6 +72,17 @@ int main()
     {
         return 123;
     }
+    if (runtime_contract::image_paint_coverage_step_texels(
+            true, true, 9.0, 3.0) != 3.0 ||
+        runtime_contract::image_paint_coverage_step_texels(
+            false, true, 9.0, 3.0) != 9.0 ||
+        runtime_contract::image_paint_coverage_step_texels(
+            true, false, 9.0, 3.0) != 9.0 ||
+        runtime_contract::image_paint_coverage_step_texels(
+            true, true, 9.0, 0.0) != 9.0)
+    {
+        return 143;
+    }
     const auto compact_exception_metadata =
         compact_mesh_response_metadata(
             "\"paint_dispatch_exception_stage\":\"resolve_runtime_triangles\","

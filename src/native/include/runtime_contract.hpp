@@ -338,6 +338,24 @@ namespace runtime_contract
         return min_value(max_value(value, minimum), maximum);
     }
 
+    // Image Paint sampling must use the same brush size as the stroke radius.
+    // A front-head stroke uses the dedicated head brush, so its coverage
+    // lattice has to be denser than other regions.  Returning the main brush
+    // for every other sample keeps the body plan unchanged.
+    constexpr double image_paint_coverage_step_texels(
+        bool front_head_sample,
+        bool front_head_enabled,
+        double main_brush_texels,
+        double front_head_brush_texels)
+    {
+        if (!front_head_sample || !front_head_enabled ||
+            front_head_brush_texels <= 0.0)
+        {
+            return main_brush_texels;
+        }
+        return front_head_brush_texels;
+    }
+
     // EPaintChannel: 0..3 address one render target, All addresses four, and
     // AlbedoMetallicRoughness addresses three. UE 5.6's AMRE (7) uses the
     // one material-properties target. The game limit is expressed in

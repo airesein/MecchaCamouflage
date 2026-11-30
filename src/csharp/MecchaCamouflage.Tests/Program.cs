@@ -365,6 +365,8 @@ static void ImageFrontHeadBrushSizeValidatesAndReachesPlan()
         "the web editor must bind and serialize the front head brush size");
 
     var bridge = ReadRepositoryText(Path.Combine(root, "src", "native", "bridge", "bridge.cpp"));
+    var bridgeJson = ReadRepositoryText(Path.Combine(root, "src", "native", "bridge", "bridge_json.inc"));
+    var hostSession = ReadRepositoryText(Path.Combine(root, "src", "csharp", "MecchaCamouflage.Controller", "HostSession.cs"));
     Assert(bridge.Contains("image_paint_front_head_brush_size_texels", StringComparison.Ordinal) &&
            bridge.Contains("mesh_first_front_head_sample", StringComparison.Ordinal) &&
            bridge.Contains("sample.image_face_tile == 0", StringComparison.Ordinal) &&
@@ -372,6 +374,31 @@ static void ImageFrontHeadBrushSizeValidatesAndReachesPlan()
            bridge.Contains("image_paint_front_head_samples", StringComparison.Ordinal) &&
            bridge.Contains("image_paint_front_head_strokes", StringComparison.Ordinal),
         "the native plan must apply the head brush only to front-panel head samples and report diagnostics");
+    Assert(bridge.Contains("image_paint_coverage_step_texels", StringComparison.Ordinal) &&
+           bridge.Contains("image_paint_front_head_triangles", StringComparison.Ordinal) &&
+           bridge.Contains("front_head_coverage_step_texels", StringComparison.Ordinal) &&
+           bridge.Contains("triangle_coverage_step_texels", StringComparison.Ordinal) &&
+           bridge.Contains("image_paint_front_head_restored_strokes", StringComparison.Ordinal),
+        "front-head sampling must use the head brush for coverage density while other samples keep the main brush");
+    Assert(bridge.Contains("image_paint_front_head_detection_available", StringComparison.Ordinal) &&
+           bridge.Contains("image_paint_front_head_detection_source", StringComparison.Ordinal) &&
+           bridge.Contains("image_paint_front_head_brush_applied", StringComparison.Ordinal) &&
+           bridge.Contains("image_paint_front_head_fallback_reason", StringComparison.Ordinal) &&
+           bridge.Contains("image_paint_front_head_fallback_detail", StringComparison.Ordinal),
+        "native diagnostics must expose front-head detection, applied state, and the fallback reason");
+    Assert(hostSession.Contains("image_paint_front_head_detection_available", StringComparison.Ordinal) &&
+           hostSession.Contains("image_paint_front_head_brush_applied", StringComparison.Ordinal) &&
+           hostSession.Contains("image_paint_front_head_restored_strokes", StringComparison.Ordinal) &&
+           hostSession.Contains("image_paint_front_head_fallback_detail", StringComparison.Ordinal),
+        "the app log must parse every front-head native diagnostic instead of printing a question mark");
+    Assert(bridgeJson.Contains("image_paint_front_head_brush_size_texels", StringComparison.Ordinal) &&
+           bridgeJson.Contains("image_paint_front_head_detection_available", StringComparison.Ordinal) &&
+           bridgeJson.Contains("image_paint_front_head_detection_source", StringComparison.Ordinal) &&
+           bridgeJson.Contains("image_paint_front_head_samples", StringComparison.Ordinal) &&
+           bridgeJson.Contains("image_paint_front_head_strokes", StringComparison.Ordinal) &&
+           bridgeJson.Contains("image_paint_front_head_brush_applied", StringComparison.Ordinal) &&
+           bridgeJson.Contains("image_paint_front_head_fallback_reason", StringComparison.Ordinal),
+        "compact production metadata must keep the front-head diagnostics instead of stripping them");
 
     var catalog = LocalizationCatalog.Load();
     foreach (var locale in LocalizationCatalog.SupportedLocales)

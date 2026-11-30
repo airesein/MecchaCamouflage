@@ -11638,6 +11638,8 @@ namespace
                                                              const sdk::FVector& camera_direction,
                                                              char region_axis,
                                                              double coverage_step_texels,
+                                                             const std::vector<unsigned char>* front_head_triangles,
+                                                             double front_head_coverage_step_texels,
                                                              std::vector<MeshFirstPlanSample>& samples,
                                                              MeshFirstPlanStats& stats,
                                                              std::string& failure) -> bool
@@ -11663,7 +11665,6 @@ namespace
             return false;
         }
         const double texture_size_double = static_cast<double>(std::max(1, texture_size));
-        const double step_uv = clamp_range(coverage_step_texels, 1.0, 64.0) / texture_size_double;
         samples.reserve(std::min<std::size_t>(static_cast<std::size_t>(std::max(1, expected_triangles)) * 8, 100000));
 
         for (std::size_t tri = 0; tri < static_cast<std::size_t>(expected_triangles); ++tri)
@@ -11748,6 +11749,19 @@ namespace
             runtime_meta.uv_area = uv_area;
             const auto& meta = profile ? profile->triangles[tri] : runtime_meta;
             int emitted = 0;
+            const bool front_head_triangle =
+                front_head_triangles != nullptr &&
+                tri < front_head_triangles->size() &&
+                (*front_head_triangles)[tri] != 0;
+            const double triangle_coverage_step_texels =
+                runtime_contract::image_paint_coverage_step_texels(
+                    front_head_triangle,
+                    front_head_triangles != nullptr,
+                    coverage_step_texels,
+                    front_head_coverage_step_texels);
+            const double step_uv =
+                clamp_range(triangle_coverage_step_texels, 1.0, 64.0) /
+                texture_size_double;
             const double min_u = clamp01(std::min({triangle.uv[0].X, triangle.uv[1].X, triangle.uv[2].X}));
             const double max_u = clamp01(std::max({triangle.uv[0].X, triangle.uv[1].X, triangle.uv[2].X}));
             const double min_v = clamp01(std::min({triangle.uv[0].Y, triangle.uv[1].Y, triangle.uv[2].Y}));
@@ -18207,6 +18221,201 @@ namespace
         std::string planner_failure{};
         metadata += ",\"mesh_region_threshold\":0.350000";
         metadata += ",\"mesh_region_threshold_source\":\"fixed_mesh_local_normal\"";
+        const bool image_paint_cube =
+            image_paint_enabled &&
+            mesh_first_is_cube_profile(image_reference_profile);
+        std::shared_ptr<const CubeCanonicalImageAtlas> cube_canonical_atlas{};
+        std::shared_ptr<const RoundCanonicalImageAtlas> round_canonical_atlas{};
+        bool image_paint_atlas_cache_hit = false;
+        double image_paint_atlas_ms = 0.0;
+        if (image_paint_enabled)
+        {
+            const auto image_atlas_started =
+                std::chrono::high_resolution_clock::now();
+            if (image_paint_cube)
+            {
+                std::string cube_canonical_failure{};
+                if (!image_reference_profile_available ||
+                    !mesh_first_cached_cube_canonical_image_atlas(
+                        image_reference_profile,
+                        cube_canonical_atlas,
+                        image_paint_atlas_cache_hit,
+                        cube_canonical_failure))
+                {
+                    return response_json(
+                        false,
+                        "image_paint_cube_reference_unavailable",
+                        0,
+                        1,
+                        "The cube image reference pose could not be built from the verified cube profile.",
+                        metadata +
+                            ",\"image_paint_cube_reference_failure\":\"" +
+                            json_escape(
+                                cube_canonical_failure.empty()
+                                    ? "profile_not_cube"
+                                    : cube_canonical_failure) +
+                            "\"");
+                }
+                metadata +=
+                    ",\"image_paint_cube_atlas\":\"canonical_natural_stand_v1\"";
+                metadata +=
+                    ",\"image_paint_cube_pixels_per_unit\":" +
+                    std::to_string(cube_canonical_atlas->pixels_per_unit);
+            }
+            else
+            {
+                std::string round_canonical_failure{};
+                if (!image_reference_profile_available ||
+                    !mesh_first_cached_round_canonical_image_atlas(
+                        image_reference_profile,
+                        round_canonical_atlas,
+                        image_paint_atlas_cache_hit,
+                        round_canonical_failure))
+                {
+                    return response_json(
+                        false,
+                        "image_paint_round_reference_unavailable",
+                        0,
+                        1,
+                        "The round image reference pose could not be built from the verified round profile.",
+                        metadata +
+                            ",\"image_paint_round_reference_failure\":\"" +
+                            json_escape(
+                                round_canonical_failure.empty()
+                                    ? "profile_not_round"
+                                    : round_canonical_failure) +
+                            "\"");
+                }
+                metadata +=
+                    ",\"image_paint_round_atlas\":\"canonical_natural_stand_v1\"";
+                metadata +=
+                    ",\"image_paint_round_pixels_per_unit\":" +
+                    std::to_string(round_canonical_atlas->pixels_per_unit);
+            }
+            image_paint_atlas_ms =
+                std::chrono::duration<double, std::milli>(
+                    std::chrono::high_resolution_clock::now() -
+                    image_atlas_started)
+                    .count();
+        }
+
+        // Front-panel head triangles are the only samples that use the
+        // dedicated head brush.  The mask is built from the same canonical
+        // atlas used by image mapping so sampling density and stroke radius
+        // agree exactly.  When the profile/atlas cannot describe the head we
+        // keep the main brush and report the fallback instead of guessing.
+        std::vector<unsigned char> image_paint_front_head_triangles{};
+        bool image_paint_front_head_detection_available = false;
+        std::string image_paint_front_head_detection_source =
+            !image_paint_enabled
+                ? "not_image_paint"
+                : (image_paint_front_head_brush_enabled ? "unavailable"
+                                                        : "not_requested");
+        int image_paint_front_head_triangle_count = 0;
+        if (image_paint_enabled && image_paint_front_head_brush_enabled)
+        {
+            const int profile_triangle_count =
+                profile_available ? profile.index_count / 3 : 0;
+            const bool atlas_available =
+                image_paint_cube ? cube_canonical_atlas != nullptr
+                                 : round_canonical_atlas != nullptr;
+            if (profile_available && image_reference_profile_available &&
+                atlas_available && profile_triangle_count > 0)
+            {
+                image_paint_front_head_triangles.assign(
+                    static_cast<std::size_t>(profile_triangle_count), 0);
+                const auto maps_to_front_tile =
+                    [&](int tri, double a, double b, double c) -> bool {
+                    int image_tile = -1;
+                    bool mapped = false;
+                    if (image_paint_cube)
+                    {
+                        runtime_contract::CubeCanonicalImageProjectionResult
+                            image_coordinate{};
+                        mapped = mesh_first_map_cube_canonical_sample(
+                            image_reference_profile,
+                            *cube_canonical_atlas,
+                            tri,
+                            a,
+                            b,
+                            c,
+                            image_coordinate);
+                        if (mapped &&
+                            image_coordinate.face ==
+                                runtime_contract::CubeCanonicalImageFace::Front)
+                        {
+                            image_tile = 0;
+                        }
+                    }
+                    else
+                    {
+                        runtime_contract::RoundCanonicalImageProjectionResult
+                            image_coordinate{};
+                        mapped = mesh_first_map_round_canonical_sample(
+                            image_reference_profile,
+                            *round_canonical_atlas,
+                            tri,
+                            a,
+                            b,
+                            c,
+                            image_coordinate);
+                        if (mapped)
+                        {
+                            image_tile = image_coordinate.tile;
+                        }
+                    }
+                    return mapped && image_tile == 0;
+                };
+                constexpr std::array<std::array<double, 3>, 5>
+                    front_head_probe_points{{
+                        {{1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0}},
+                        {{1.0, 0.0, 0.0}},
+                        {{0.0, 1.0, 0.0}},
+                        {{0.0, 0.0, 1.0}},
+                        {{0.5, 0.5, 0.0}},
+                    }};
+                for (int tri = 0; tri < profile_triangle_count; ++tri)
+                {
+                    if (profile.triangles[static_cast<std::size_t>(tri)]
+                            .body_region != "head")
+                    {
+                        continue;
+                    }
+                    bool front_head_triangle = false;
+                    for (const auto& point : front_head_probe_points)
+                    {
+                        if (maps_to_front_tile(
+                                tri, point[0], point[1], point[2]))
+                        {
+                            front_head_triangle = true;
+                            break;
+                        }
+                    }
+                    if (front_head_triangle)
+                    {
+                        image_paint_front_head_triangles[
+                            static_cast<std::size_t>(tri)] = 1;
+                        ++image_paint_front_head_triangle_count;
+                    }
+                }
+                image_paint_front_head_detection_available = true;
+                image_paint_front_head_detection_source =
+                    image_paint_front_head_triangle_count > 0
+                        ? "profile_body_region_front_tile"
+                        : "profile_body_region_front_tile_empty";
+            }
+            else
+            {
+                image_paint_front_head_detection_source =
+                    !profile_available
+                        ? "unavailable_no_profile"
+                        : (!image_reference_profile_available
+                               ? "unavailable_no_reference_profile"
+                               : "unavailable_no_atlas");
+            }
+        }
+        metadata += ",\"image_paint_front_head_triangles\":" +
+                    std::to_string(image_paint_front_head_triangle_count);
         const auto sample_start = std::chrono::high_resolution_clock::now();
         const bool sample_gen_ok = mesh_first_generate_plan_samples_from_runtime_cache(profile_available ? &profile : nullptr,
                                                                  runtime_triangle_cache.triangles,
@@ -18215,6 +18424,10 @@ namespace
                                                                  camera_direction,
                                                                  region_axis,
                                                                  tuning_brush_size_texels,
+                                                                 image_paint_front_head_detection_available
+                                                                     ? &image_paint_front_head_triangles
+                                                                     : nullptr,
+                                                                 image_paint_front_head_brush_effective_texels,
                                                                  plan_samples,
                                                                  plan_stats,
                                                                  planner_failure);
@@ -18260,6 +18473,8 @@ namespace
                         center_ray.location,
                         camera_direction,
                         region_axis,
+                        kAppearanceCalibrationStepTexels,
+                        nullptr,
                         kAppearanceCalibrationStepTexels,
                         calibration_samples,
                         appearance_calibration_plan_stats,
@@ -18652,54 +18867,6 @@ namespace
             int cube_edge_assignments = 0;
             int cube_canonical_mapping_failures = 0;
             int round_canonical_mapping_failures = 0;
-            const bool image_paint_cube = mesh_first_is_cube_profile(image_reference_profile);
-            std::shared_ptr<const CubeCanonicalImageAtlas> cube_canonical_atlas{};
-            std::shared_ptr<const RoundCanonicalImageAtlas> round_canonical_atlas{};
-            bool image_paint_atlas_cache_hit = false;
-            const auto image_atlas_started = std::chrono::high_resolution_clock::now();
-            if (image_paint_cube)
-            {
-                std::string cube_canonical_failure{};
-                if (!image_reference_profile_available ||
-                    !mesh_first_cached_cube_canonical_image_atlas(image_reference_profile,
-                                                                   cube_canonical_atlas,
-                                                                   image_paint_atlas_cache_hit,
-                                                                   cube_canonical_failure))
-                {
-                    return response_json(false,
-                                         "image_paint_cube_reference_unavailable",
-                                         0,
-                                         1,
-                                         "The cube image reference pose could not be built from the verified cube profile.",
-                                         metadata + ",\"image_paint_cube_reference_failure\":\"" +
-                                             json_escape(cube_canonical_failure.empty() ? "profile_not_cube" : cube_canonical_failure) + "\"");
-                }
-                metadata += ",\"image_paint_cube_atlas\":\"canonical_natural_stand_v1\"";
-                metadata += ",\"image_paint_cube_pixels_per_unit\":" + std::to_string(cube_canonical_atlas->pixels_per_unit);
-            }
-            else
-            {
-                std::string round_canonical_failure{};
-                if (!image_reference_profile_available ||
-                    !mesh_first_cached_round_canonical_image_atlas(image_reference_profile,
-                                                                    round_canonical_atlas,
-                                                                    image_paint_atlas_cache_hit,
-                                                                    round_canonical_failure))
-                {
-                    return response_json(false,
-                                         "image_paint_round_reference_unavailable",
-                                         0,
-                                         1,
-                                         "The round image reference pose could not be built from the verified round profile.",
-                                         metadata + ",\"image_paint_round_reference_failure\":\"" +
-                                             json_escape(round_canonical_failure.empty() ? "profile_not_round" : round_canonical_failure) + "\"");
-                }
-                metadata += ",\"image_paint_round_atlas\":\"canonical_natural_stand_v1\"";
-                metadata += ",\"image_paint_round_pixels_per_unit\":" + std::to_string(round_canonical_atlas->pixels_per_unit);
-            }
-            const double image_paint_atlas_ms = std::chrono::duration<double, std::milli>(
-                                                   std::chrono::high_resolution_clock::now() - image_atlas_started)
-                                                   .count();
             plan_stats.enabled_samples = 0;
             plan_stats.unsafe_candidates = 0;
             plan_stats.unsafe_enabled = 0;
@@ -18880,6 +19047,13 @@ namespace
                                         ? "explicit_front_head"
                                         : "inherits_normal_brush") +
                         "\"";
+            metadata += ",\"image_paint_front_head_coverage_mode\":\"" +
+                        std::string(image_paint_front_head_brush_enabled
+                                        ? "front_head_brush_sized_lattice"
+                                        : "main_brush_lattice") +
+                        "\"";
+            metadata += ",\"image_paint_front_head_coverage_step_texels\":" +
+                        std::to_string(image_paint_front_head_brush_effective_texels);
             metadata += ",\"image_paint_color_compression_tolerance\":" +
                         std::to_string(image_paint_color_compression_tolerance);
             metadata += ",\"image_paint_metallic\":" + std::to_string(image_paint_metallic);
@@ -23312,7 +23486,7 @@ namespace
             }
         }
         int image_paint_front_head_sample_count = 0;
-        if (image_paint_enabled)
+        if (image_paint_enabled && image_paint_front_head_detection_available)
         {
             for (const auto& sample : plan_samples)
             {
@@ -23323,31 +23497,73 @@ namespace
                 }
             }
         }
-        const bool image_paint_front_head_detection_available =
-            image_paint_enabled && profile_available;
         metadata += ",\"image_paint_front_head_detection_available\":" +
                     std::string(json_bool(image_paint_front_head_detection_available));
         metadata += ",\"image_paint_front_head_detection_source\":\"" +
-                    std::string(!image_paint_enabled
-                                    ? "not_image_paint"
-                                    : (profile_available
-                                           ? "profile_body_region"
-                                           : "unavailable_no_profile")) +
-                    "\"";
+                    image_paint_front_head_detection_source + "\"";
         metadata += ",\"image_paint_front_head_samples\":" +
                     std::to_string(image_paint_front_head_sample_count);
         if (image_paint_enabled && image_paint_front_head_brush_enabled &&
             !image_paint_front_head_detection_available)
         {
             metadata += ",\"image_paint_front_head_fallback_reason\":\"head_detection_unavailable\"";
+            metadata += ",\"image_paint_front_head_fallback_detail\":\"" +
+                        json_escape(image_paint_front_head_detection_source) + "\"";
         }
         const auto plan_start = std::chrono::high_resolution_clock::now();
-        const auto adaptive_replay_plan = runtime_contract::build_adaptive_paint_plan(
-            replay_plan.entries,
+        // Compression groups nearby samples using the main brush radius.  A
+        // head stroke is smaller, so a grouped/expanded stroke must never
+        // stand in for the dense head lattice or mark neighbouring body
+        // samples covered.  Defer every front-head paint entry until after
+        // the adaptive plan, then append it unchanged (radius multiplier 1).
+        const bool image_paint_defer_front_head_paint =
+            image_paint_enabled && image_paint_front_head_brush_enabled &&
+            image_paint_front_head_detection_available;
+        std::vector<runtime_contract::ReplayEntry> adaptive_replay_entries{};
+        adaptive_replay_entries.reserve(replay_plan.entries.size());
+        for (const auto& entry : replay_plan.entries)
+        {
+            if (image_paint_defer_front_head_paint &&
+                entry.pass == runtime_contract::ReplayPass::Paint &&
+                entry.sample_index < plan_samples.size() &&
+                mesh_first_front_head_sample(
+                    plan_samples[entry.sample_index]))
+            {
+                continue;
+            }
+            adaptive_replay_entries.push_back(entry);
+        }
+        auto adaptive_replay_plan = runtime_contract::build_adaptive_paint_plan(
+            adaptive_replay_entries,
             adaptive_samples,
             brush_radius_uv,
             compression_enabled ? active_color_compression_tolerance : 0.0,
             0.8 / static_cast<double>(std::max(1, active_texture_size)));
+        int image_paint_front_head_restored_strokes = 0;
+        if (image_paint_defer_front_head_paint)
+        {
+            for (const auto& entry : replay_plan.entries)
+            {
+                if (entry.pass != runtime_contract::ReplayPass::Paint ||
+                    entry.sample_index >= plan_samples.size())
+                {
+                    continue;
+                }
+                const auto& sample = plan_samples[entry.sample_index];
+                if (sample.image_transparent_skip || sample.unsafe ||
+                    !mesh_first_front_head_sample(sample))
+                {
+                    continue;
+                }
+                runtime_contract::AdaptiveReplayEntry restored{};
+                restored.replay = entry;
+                restored.radius_multiplier = 1.0;
+                adaptive_replay_plan.entries.push_back(restored);
+                ++image_paint_front_head_restored_strokes;
+            }
+        }
+        metadata += ",\"image_paint_front_head_restored_strokes\":" +
+                    std::to_string(image_paint_front_head_restored_strokes);
         const auto plan_end = std::chrono::high_resolution_clock::now();
         const double adaptive_plan_ms = std::chrono::duration<double, std::milli>(plan_end - plan_start).count();
         metadata += ",\"adaptive_plan_ms\":" + std::to_string(adaptive_plan_ms);
@@ -23511,6 +23727,7 @@ namespace
             const bool front_head_stroke =
                 !fill_mode && image_paint_enabled &&
                 image_paint_front_head_brush_enabled &&
+                image_paint_front_head_detection_available &&
                 mesh_first_front_head_sample(sample);
             if (!fill_mode)
             {
@@ -23518,9 +23735,13 @@ namespace
                     front_head_stroke
                         ? front_head_brush_radius_uv
                         : static_cast<double>(paint_brush.Radius);
+                const double stroke_radius_multiplier =
+                    front_head_stroke
+                        ? 1.0
+                        : adaptive_entry.radius_multiplier;
                 stroke_brush.Radius = static_cast<float>(
                     stroke_radius_uv *
-                    adaptive_entry.radius_multiplier);
+                    stroke_radius_multiplier);
                 if (front_head_stroke)
                 {
                     ++image_paint_front_head_stroke_count;
